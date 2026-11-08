@@ -104,6 +104,11 @@ function nonEmptyString(phrase: string) {
 
 // --- deploy manifest --------------------------------------------------------
 
+export const BuildChecksSchema = z.object({
+  command: z.array(z.string().min(1).refine(value => !value.includes("\\0"), "command arguments must not contain NUL")).min(1),
+  timeout_seconds: z.number().int().min(1).max(7200).optional(),
+}).strict();
+
 const buildSchema = z.object({
   /** HTTPS Git repository cloned by OCD on a dedicated build worker. */
   repository: z.string({ error: "expected HTTPS Git repository URL" }).refine(
@@ -122,6 +127,8 @@ const buildSchema = z.object({
   platform: z.literal("linux/amd64", { error: "expected linux/amd64" }).optional(),
   /** Complete repository-relative files/directories consumed by this build. */
   inputs: z.array(z.string().min(1).refine((p) => !p.startsWith("/") && !p.includes("\\") && !p.split("/").includes("..") && !/[\x00-\x1f*?\[\]:]/.test(p), "expected a literal repository-relative path")).min(1).optional(),
+  /** Native checks run on the build worker before publishing any image. */
+  checks: BuildChecksSchema.optional(),
   /** Registry-backed BuildKit cache is enabled by default; false disables it. */
   cache: z.boolean({ error: "expected boolean" }).optional(),
   /** Signed GitHub pushes trigger an OCD build and full manifest reconcile. */

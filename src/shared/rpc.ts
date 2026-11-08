@@ -108,6 +108,7 @@ export type DeployRequest = {
     platform?: "linux/amd64";
     cache?: boolean;
     inputs?: string[];
+    checks?: NonNullable<DeployManifest["build"]>["checks"];
     webhook?: boolean;
   };
   domain?: string;

@@ -181,6 +181,7 @@ const appBuild: Step<BuildAppDeliveryInput, BuiltOut> = {
       platform: build.platform,
       cache: build.cache,
       inputs: build.inputs,
+      checks: build.checks,
     }]);
   },
   async probe(ctx) {
@@ -194,6 +195,7 @@ const appBuild: Step<BuildAppDeliveryInput, BuiltOut> = {
       platform: build.platform,
       cache: build.cache,
       inputs: build.inputs,
+      checks: build.checks,
     }]);
   },
 };
@@ -264,6 +266,7 @@ const stackBuild: Step<BuildStackDeliveryInput, BuiltOut> = {
         platform: app.build!.platform,
         cache: app.build!.cache,
         inputs: app.build!.inputs,
+        checks: app.build!.checks,
       })),
     );
   },
@@ -292,6 +295,7 @@ const stackBuild: Step<BuildStackDeliveryInput, BuiltOut> = {
         platform: app.build!.platform,
         cache: app.build!.cache,
         inputs: app.build!.inputs,
+        checks: app.build!.checks,
       })),
     );
   },

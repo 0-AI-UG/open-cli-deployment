@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
+import { BuildChecksSchema } from "../shared/manifest-schema.ts";
 import type { ServerRow } from "../shared/db/servers.ts";
 import { sshExec, sshExecStreaming, sshExecWithStdin, dockerLoginRegistry, asUser } from "../shared/remote/index.ts";
 
@@ -55,10 +56,17 @@ export function guardedBuildCommand(innerBuild: string): string {
 
 export function buildWorkerCleanupScript(root: string): string {
   const activePid = `${root}/active.pid`;
+  const operationId = root.match(/\/op-(\d+)$/)?.[1];
+  const nativeCleanup = operationId
+    ? "ocd_check_containers=$(docker ps -aq --filter label=io.ocd.operation=" + operationId + "); " +
+      '[ -z "$ocd_check_containers" ] || docker rm -f --volumes $ocd_check_containers >/dev/null 2>&1 || true; ' +
+      "ocd_check_networks=$(docker network ls -q --filter label=io.ocd.operation=" + operationId + "); " +
+      '[ -z "$ocd_check_networks" ] || docker network rm $ocd_check_networks >/dev/null 2>&1 || true; '
+    : "";
   return `if [ -f ${shellQuote(activePid)} ]; then ` +
     `pid=$(cat ${shellQuote(activePid)}); ` +
     `case "$pid" in ''|*[!0-9]*) ;; *) [ "$pid" -le 1 ] || { kill -TERM -- "-$pid" 2>/dev/null || true; sleep 2; kill -KILL -- "-$pid" 2>/dev/null || true; } ;; esac; ` +
-    `fi; rm -rf ${shellQuote(root)}; ` +
+    `fi; ${nativeCleanup}rm -rf ${shellQuote(root)}; ` +
     `su - deploy -c ${shellQuote(`flock -w 30 ${BUILD_LOCK} sh -c 'docker image prune -af >/dev/null 2>&1 || true; free=$(df -B1 --output=avail / | tail -1); if [ "$free" -lt 12884901888 ]; then docker buildx prune --builder ${BUILDX_BUILDER} -af --keep-storage 12GB >/dev/null 2>&1 || true; fi'`)}`;
 }
 
@@ -131,6 +139,7 @@ export type BuildTarget = {
   platform?: "linux/amd64";
   cache?: boolean;
   inputs?: string[];
+  checks?: { command: string[]; timeout_seconds?: number };
 };
 
 /** Targets with identical build inputs can publish one image to several
@@ -320,6 +329,39 @@ export async function buildCommitOnWorker(input: {
         if (path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) throw new Error(`Unsafe build path: ${path}`);
       }
       if (!/^[a-z0-9.-]+(?::[0-9]+)?\/[a-z0-9._/-]+$/i.test(target.imageRepository)) throw new Error(`Invalid OCI repository: ${target.imageRepository}`);
+    }
+
+    // Check every exact commit, including when its image inputs can be reused.
+    // Each shared command runs once for the complete stack, before registry
+    // credentials are staged or any image is built/published.
+    const checks = new Map<string, { command: string[]; timeout_seconds?: number }>();
+    for (const target of targets) {
+      if (!target.checks) continue;
+      const check = BuildChecksSchema.parse(target.checks);
+      checks.set(JSON.stringify([check.command, check.timeout_seconds ?? 1800]), check);
+    }
+    if (checks.size) {
+      input.onLog?.("Preparing complete Git history for native build checks");
+      const history = await sshExecStreaming(server.ipv4, asUser(guardedBuildCommand(
+        'echo $$ > ' + shellQuote(activePid) + "; trap 'rm -f " + activePid + "' EXIT; " +
+        'cd ' + shellQuote(checkout) + ' && if [ "$(git rev-parse --is-shallow-repository)" = true ]; then ' +
+        'HOME=' + shellQuote(gitHome) + ' GIT_TERMINAL_PROMPT=0 git fetch --unshallow --no-tags origin ' + shellQuote(input.commit) + '; fi'
+      )), { hostKey, signal: input.signal, timeoutMs: 5 * 60_000,
+        onLine: line => line.trim() && input.onLog?.("[native checks] " + line) });
+      if (history.exitCode !== 0) throw new Error("Could not prepare full history for native build checks");
+      for (const check of checks.values()) {
+        input.onLog?.("Running native build checks");
+        const command = 'echo $$ > ' + shellQuote(activePid) + "; trap 'rm -f " + activePid + "' EXIT; " +
+          'cd ' + shellQuote(checkout) + ' && env OCD_BUILD_COMMIT=' + shellQuote(input.commit) +
+          ' OCD_BUILD_OPERATION_ID=' + shellQuote(String(input.operationId)) + ' ' + check.command.map(shellQuote).join(' ');
+        const result = await sshExecStreaming(server.ipv4, asUser(guardedBuildCommand(command)), {
+          hostKey, signal: input.signal, timeoutMs: (check.timeout_seconds ?? 1800) * 1000, heartbeatMs: 30_000,
+          onLine: line => line.trim() && input.onLog?.("[native checks] " + line),
+          onHeartbeat: elapsed => input.onLog?.("Native build checks still running (" + Math.floor(elapsed / 1000) + "s)"),
+        });
+        if (result.exitCode !== 0) throw new Error("Native build checks failed (exit " + result.exitCode + "); no images published");
+      }
+      input.onLog?.("Native build checks passed");
     }
 
     const registryResolutions = input.resolveRegistryCredentials

@@ -187,6 +187,7 @@ const build: Step<WebhookBuildSourceInput, Built> = {
               platform: manifest.build.platform,
               cache: manifest.build.cache,
               inputs: manifest.build.inputs,
+              checks: manifest.build.checks,
             });
           }
           const stackIds = [...new Set(apps.map((app) => app.stack_id).filter((id): id is number => id != null))];
@@ -214,6 +215,7 @@ const build: Step<WebhookBuildSourceInput, Built> = {
                 platform: manifest.build.platform,
                 cache: manifest.build.cache,
                 inputs: manifest.build.inputs,
+                checks: manifest.build.checks,
               });
             }
           }

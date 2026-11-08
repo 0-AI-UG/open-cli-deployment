@@ -47,6 +47,14 @@ const validApp = {
 };
 
 describe("validateDeployManifest", () => {
+  test("validates native build check arguments and timeout", () => {
+    const checked = { ...validApp, build: { ...BUILD, checks: { command: ["bash", "tooling/ci/check.sh"], timeout_seconds: 3600 } } };
+    expect(() => validateDeployManifest(checked, ".ocd-deploy.json")).not.toThrow();
+    for (const checks of [{ command: [] }, { command: [""] }, { command: ["bash"], timeout_seconds: 0 }, { command: ["bash"], timeout_seconds: 7201 }]) {
+      expect(() => validateDeployManifest({ ...checked, build: { ...BUILD, checks } }, ".ocd-deploy.json")).toThrow();
+    }
+  });
+
   test("accepts arbitrary image apps and rejects ambiguous delivery sources", () => {
     expect(() => validateDeployManifest({
       name: "database",
