@@ -31,6 +31,14 @@ describe("buildServerGcScript", () => {
     expect(Bun.spawnSync({ cmd: ["bash", "-n"], stdin: new Blob([script]) }).exitCode).toBe(0);
   });
 
+  test("inspects images through Docker's typed ID field", () => {
+    // `.Id` makes the Docker CLI retry the template on raw JSON, which fails on Docker 29
+    // for images without labels ("map has no entry for key Labels") and aborted the inventory.
+    const script = buildServerGcScript({ activeAppNames: ["api"], protectedImageRefs: ["ghcr.io/acme/ocd:sha-abc123"], execute: false });
+    expect(script).toContain("docker image inspect --format '{{.ID}}|{{.Size}}|");
+    expect(script).not.toContain("{{.Id}}");
+  });
+
   test("dry-run does not contain removal or prune commands", () => {
     const script = buildServerGcScript({ activeAppNames: ["api"], execute: false });
     expect(script).not.toContain('docker image rm "$ref"');

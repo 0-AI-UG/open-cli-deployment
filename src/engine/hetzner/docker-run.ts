@@ -202,7 +202,7 @@ export async function startAppReplicaWithSsh(
 
   const imageInspect = await exec(
     ip,
-    asUser(`docker image inspect --format '{{.Id}}' ${opts.image}`),
+    asUser(`docker image inspect --format '{{.ID}}' ${opts.image}`),
     hostKey,
   );
   if (imageInspect.exitCode !== 0 || !imageInspect.stdout.trim()) {
@@ -224,7 +224,7 @@ export async function startAppReplicaWithSsh(
   // or mismatched namesake is removed so retry is deterministic.
   const existing = await exec(
     ip,
-    asUser(`docker inspect --format '{{json .Config.Labels}}|{{.State.Running}}|{{.Id}}' ${opts.containerName} 2>/dev/null || true`),
+    asUser(`docker inspect --format '{{json .Config.Labels}}|{{.State.Running}}|{{.ID}}' ${opts.containerName} 2>/dev/null || true`),
     hostKey,
   );
   const [rawLabels, running, existingId] = existing.stdout.trim().split("|");

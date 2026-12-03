@@ -144,7 +144,7 @@ export function buildServerGcScript(opts: GcRunOptions): string {
     "stopped_images=''",
     "protected_images=''",
     ...protectedImageRefs.map((ref) =>
-      `if protected_id=$(docker image inspect --format '{{.Id}}' '${ref}' 2>/dev/null); then protected_images="$protected_images\n$protected_id"; fi`
+      `if protected_id=$(docker image inspect --format '{{.ID}}' '${ref}' 2>/dev/null); then protected_images="$protected_images\n$protected_id"; fi`
     ),
     `for marker in ${OCD_IMAGE_PULL_MARKER_DIR}/*; do`,
     `  [ -f "$marker" ] || continue;`,
@@ -161,7 +161,7 @@ export function buildServerGcScript(opts: GcRunOptions): string {
     "reclaimable_ids=''",
     "image_ids=$(docker image ls -aq --no-trunc | sort -u)",
     "for id in $image_ids; do",
-    `  record=$(docker image inspect --format '{{.Id}}|{{.Size}}|{{json .RepoTags}}|{{if .Config.Labels}}{{index .Config.Labels "ocd.managed"}}{{end}}' "$id")`,
+    `  record=$(docker image inspect --format '{{.ID}}|{{.Size}}|{{json .RepoTags}}|{{if .Config.Labels}}{{index .Config.Labels "ocd.managed"}}{{end}}' "$id")`,
     `  actual_id=${"${record%%|*}"}; rest=${"${record#*|}"}; size=${"${rest%%|*}"}; rest=${"${rest#*|}"}; refs=${"${rest%%|*}"}; managed=${"${rest##*|}"}`,
     `  [ "$actual_id" = "$id" ] || { echo "Docker returned mismatched image metadata for $id" >&2; exit 42; }`,
     "  category=reclaimable-foreign",
@@ -357,7 +357,7 @@ export function buildServerPruneSteps(opts: PruneServerOptions = {}): string[] {
     // only those owned tags when no running or stopped container uses the
     // image; operator-owned images remain outside this namespace.
     `for ref in $(docker images --filter 'reference=${OCD_RUNTIME_IMAGE_REPOSITORY}/*:*' --format '{{.Repository}}:{{.Tag}}'); do ` +
-      `id=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true); ` +
+      `id=$(docker image inspect --format '{{.ID}}' "$ref" 2>/dev/null || true); ` +
       `[ -z "$id" ] && continue; ` +
       `digest=${"${ref##*:}"}; marker=${OCD_IMAGE_PULL_MARKER_DIR}/$digest; ` +
       `if [ -f "$marker" ] && find "$marker" -mmin -60 -print -quit | grep -q .; then continue; fi; ` +
