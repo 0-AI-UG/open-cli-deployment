@@ -1,3 +1,4 @@
+import type { Server } from "bun";
 import { handleCiConnection, handleCiRunners, handleCiRunnerAction, handleCiCheckPolicy } from "./routes/ci.ts";
 import { handleDeployBuildSource } from "./routes/build-workers.ts";
 import { handleNtfySettings, handleUserNtfy, handleNtfyCredentials, handleNtfyTest, handleCreateNtfyApp } from "./routes/ntfy.ts";
@@ -266,9 +267,11 @@ export const apiRoutes = {
   "/api/build-sources/:id/deploy": { POST: (req: Request) => handleDeployBuildSource(req, buildSourceIdFrom(req)) },
   "/api/build-sources": { GET: (req: Request) => handleGetBuildSources(req) },
   "/api/build-sources/:id/webhook-secret": { POST: (req: Request) => handleRotateBuildSourceWebhook(req, buildSourceIdFrom(req)) },
+  // Inventory inspects every image over SSH and writes nothing until it finishes; on large
+  // Docker 29 hosts that takes over a minute, beyond Bun's default 10 s idle timeout.
   "/api/gc": {
-    GET: (req: Request) => handleGcInventory(req),
-    POST: (req: Request) => handleGcExecute(req),
+    GET: (req: Request, server: Server<unknown>) => { server.timeout(req, 0); return handleGcInventory(req); },
+    POST: (req: Request, server: Server<unknown>) => { server.timeout(req, 0); return handleGcExecute(req); },
   },
 
   // --- Apps ---
