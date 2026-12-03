@@ -488,11 +488,12 @@ export const apiRoutes = {
 // verifies it, while permitting login and recovery itself.
 for (const [route, handlers] of Object.entries(apiRoutes)) {
   if (route.startsWith("/api/auth/") || route.startsWith("/api/webauthn/") || route.startsWith("/api/protection")) continue;
-  const methods = handlers as Record<string, (request: Request) => Response | Promise<Response>>;
+  const methods = handlers as Record<string, (request: Request, ...rest: unknown[]) => Response | Promise<Response>>;
   for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
     const handler = methods[method];
-    if (handler) methods[method] = request => recoveryPending()
+    // Forward Bun's server argument too; handlers such as gc use it to lift the idle timeout.
+    if (handler) methods[method] = (request, ...rest) => recoveryPending()
       ? Response.json({ error: "Panel recovery is paused. Open Settings → Panel to verify and resume." }, { status: 409 })
-      : handler(request);
+      : handler(request, ...rest);
   }
 }
