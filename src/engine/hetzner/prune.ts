@@ -119,8 +119,8 @@ export function parseDockerSize(value: string): number | null {
 
 /**
  * Build one fail-closed host transaction. Docker's own metadata is treated as
- * authoritative: every image inspect must succeed, and execution revalidates
- * container ancestry plus current/protected refs immediately before removal.
+ * authoritative and read in batched calls. Removal untags only refs that still
+ * point at a reclaimable image and never forces, so Docker refuses in-use images.
  * The exclusive OCD lock prevents deploy/build races for the whole inventory
  * and removal pass; Docker itself rejects removal of an externally-raced image.
  */
@@ -152,18 +152,26 @@ export function buildServerGcScript(opts: GcRunOptions): string {
     `  digest=${"${marker##*/}"};`,
     `  for protected_id in $(docker images --filter "reference=${OCD_RUNTIME_IMAGE_REPOSITORY}/*:$digest" -q --no-trunc); do protected_images="$protected_images\n$protected_id"; done`,
     `done`,
-    "running_containers=$(docker ps -q)",
-    "all_containers=$(docker ps -aq)",
-    "for cid in $all_containers; do",
-    `  image=$(docker inspect --format '{{.Image}}' "$cid")`,
+    // One batched inspect per object kind: on Docker 29 each CLI call costs ~0.3 s,
+    // so per-image calls made large hosts exceed every HTTP and SSH deadline.
+    "running_containers=$(docker ps -q --no-trunc)",
+    "all_containers=$(docker ps -aq --no-trunc)",
+    "container_records=''",
+    `[ -z "$all_containers" ] || container_records=$(docker inspect --format '{{.ID}} {{.Image}}' $all_containers 2>/dev/null || true)`,
+    "while read -r cid image; do",
+    `  [ -n "$cid" ] || continue`,
     `  if printf '%s\\n' "$running_containers" | grep -Fxq "$cid"; then running_images="$running_images\n$image"; else stopped_images="$stopped_images\n$image"; fi`,
-    "done",
+    "done <<OCD_CONTAINERS",
+    "$container_records",
+    "OCD_CONTAINERS",
     "reclaimable_ids=''",
     "image_ids=$(docker image ls -aq --no-trunc | sort -u)",
-    "for id in $image_ids; do",
-    `  record=$(docker image inspect --format '{{.ID}}|{{.Size}}|{{json .RepoTags}}|{{if .Config.Labels}}{{index .Config.Labels "ocd.managed"}}{{end}}' "$id")`,
-    `  actual_id=${"${record%%|*}"}; rest=${"${record#*|}"}; size=${"${rest%%|*}"}; rest=${"${rest#*|}"}; refs=${"${rest%%|*}"}; managed=${"${rest##*|}"}`,
-    `  [ "$actual_id" = "$id" ] || { echo "Docker returned mismatched image metadata for $id" >&2; exit 42; }`,
+    "image_records=''",
+    // An image deleted externally between ls and inspect is simply absent from the output.
+    `[ -z "$image_ids" ] || image_records=$(docker image inspect --format '{{.ID}}|{{.Size}}|{{json .RepoTags}}|{{if .Config.Labels}}{{index .Config.Labels "ocd.managed"}}{{end}}' $image_ids 2>/dev/null || true)`,
+    "while IFS= read -r record; do",
+    `  [ -n "$record" ] || continue`,
+    `  id=${"${record%%|*}"}; rest=${"${record#*|}"}; size=${"${rest%%|*}"}; rest=${"${rest#*|}"}; refs=${"${rest%%|*}"}; managed=${"${rest##*|}"}`,
     "  category=reclaimable-foreign",
     `  printf '%b\\n' "$running_images" | grep -Fxq "$id" && category=running`,
     `  if [ "$category" = reclaimable-foreign ] && printf '%b\\n' "$stopped_images" | grep -Fxq "$id"; then category=stopped; fi`,
@@ -172,22 +180,37 @@ export function buildServerGcScript(opts: GcRunOptions): string {
     `  if [ "$category" = reclaimable-foreign ] && [ "$managed" = true ]; then category=reclaimable-ocd; fi`,
     `  printf 'OCD_GC\\t%s\\t%s\\t%s\\t%s\\n' "$category" "$id" "$size" "$refs"`,
     `  case "$category" in reclaimable-ocd|reclaimable-foreign) reclaimable_ids="$reclaimable_ids $id" ;; esac`,
-    "done",
+    "done <<OCD_IMAGES",
+    "$image_records",
+    "OCD_IMAGES",
   ];
   if (opts.execute) {
     lines.push(
-      "for id in $reclaimable_ids; do",
-      // Recheck all container states, not only running containers. No force is
-      // used, so Docker remains the final safety barrier for external races.
-      `  if docker ps -aq --filter ancestor="$id" | grep -q .; then printf 'OCD_SKIPPED\\t%s\\n' "$id"; continue; fi`,
-      `  refs=$(docker image inspect --format '{{json .RepoTags}}' "$id" 2>/dev/null) || { printf 'OCD_SKIPPED\\t%s\\n' "$id"; continue; }`,
-      `  if printf '%b\\n' "$protected_images" | grep -Fxq "$id"; then printf 'OCD_SKIPPED\\t%s\\n' "$id"; continue; fi`,
-      `  if printf '%s' "$refs" | grep -Eq "\\\"($active_pattern):latest\\\""; then printf 'OCD_SKIPPED\\t%s\\n' "$id"; continue; fi`,
-      `  tag_list=$(docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' "$id" 2>/dev/null) || { printf 'OCD_SKIPPED\\t%s\\n' "$id"; continue; }`,
-      `  removal_ok=true; for ref in $tag_list; do docker image rm "$ref" >/dev/null 2>&1 || removal_ok=false; done`,
-      `  docker image rm "$id" >/dev/null 2>&1 || { docker image inspect "$id" >/dev/null 2>&1 && removal_ok=false || true; }`,
-      `  if [ "$removal_ok" = true ]; then printf 'OCD_REMOVED\\t%s\\n' "$id"; else printf 'OCD_SKIPPED\\t%s\\n' "$id"; fi`,
-      "done",
+      `if [ -n "$reclaimable_ids" ]; then`,
+      // Untag by name only while the tag still points at a reclaimable image and is never an
+      // active app's :latest. No force is used: Docker refuses images any container uses.
+      `  tag_records=$(docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}')`,
+      "  remove_refs=''",
+      "  while read -r ref ref_id; do",
+      `    [ -n "$ref" ] || continue`,
+      `    case "$ref" in *'<none>'*) continue ;; esac`,
+      `    case " $reclaimable_ids " in *" $ref_id "*) ;; *) continue ;; esac`,
+      `    printf '%s\\n' "$ref" | grep -Eq "^($active_pattern):latest\\$" && continue`,
+      `    remove_refs="$remove_refs $ref"`,
+      "  done <<OCD_TAGS",
+      "$tag_records",
+      "OCD_TAGS",
+      `  [ -z "$remove_refs" ] || docker image rm $remove_refs >/dev/null 2>&1 || true`,
+      // Remove by ID only what no tag names any more; an ID removal would also drop a lone tag.
+      `  tagged_ids=$(docker image ls --no-trunc --filter dangling=false --format '{{.ID}}')`,
+      "  untagged_ids=''",
+      `  for id in $reclaimable_ids; do printf '%s\\n' "$tagged_ids" | grep -Fxq "$id" || untagged_ids="$untagged_ids $id"; done`,
+      `  [ -z "$untagged_ids" ] || docker image rm $untagged_ids >/dev/null 2>&1 || true`,
+      `  remaining_ids=$(docker image ls -aq --no-trunc)`,
+      "  for id in $reclaimable_ids; do",
+      `    if printf '%s\\n' "$remaining_ids" | grep -Fxq "$id"; then printf 'OCD_SKIPPED\\t%s\\n' "$id"; else printf 'OCD_REMOVED\\t%s\\n' "$id"; fi`,
+      "  done",
+      "fi",
       `find ${OCD_IMAGE_PULL_MARKER_DIR} -xdev -type f -mmin +60 -delete 2>/dev/null || true`,
       `find /home/deploy/apps -xdev -mindepth 2 -maxdepth 2 -type d -name .git -prune -exec rm -rf {} + 2>/dev/null || true`,
       `active_operations=' ${activeOperations} '`,
