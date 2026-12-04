@@ -192,17 +192,18 @@ export function buildServerGcScript(opts: GcRunOptions): string {
       `  tag_records=$(docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}')`,
       "  remove_refs=''",
       "  while read -r ref ref_id; do",
-      `    [ -n "$ref" ] || continue`,
-      `    case "$ref" in *'<none>'*) continue ;; esac`,
+      `    [ -n "$ref_id" ] || continue`,
       `    case " $reclaimable_ids " in *" $ref_id "*) ;; *) continue ;; esac`,
+      `    case "$ref" in *'<none>'*) continue ;; esac`,
       `    printf '%s\\n' "$ref" | grep -Eq "^($active_pattern):latest\\$" && continue`,
       `    remove_refs="$remove_refs $ref"`,
       "  done <<OCD_TAGS",
       "$tag_records",
       "OCD_TAGS",
       `  [ -z "$remove_refs" ] || docker image rm $remove_refs >/dev/null 2>&1 || true`,
-      // Remove by ID only what no tag names any more; an ID removal would also drop a lone tag.
-      `  tagged_ids=$(docker image ls --no-trunc --filter dangling=false --format '{{.ID}}')`,
+      // Remove by ID only what no tag names any more (an ID removal would also drop a lone tag).
+      // Digest-pulled images have no tag, so they are removed here too.
+      `  tagged_ids=$(docker image ls --no-trunc --format '{{.Tag}} {{.ID}}' | awk '$1 != "<none>" { print $2 }')`,
       "  untagged_ids=''",
       `  for id in $reclaimable_ids; do printf '%s\\n' "$tagged_ids" | grep -Fxq "$id" || untagged_ids="$untagged_ids $id"; done`,
       `  [ -z "$untagged_ids" ] || docker image rm $untagged_ids >/dev/null 2>&1 || true`,
