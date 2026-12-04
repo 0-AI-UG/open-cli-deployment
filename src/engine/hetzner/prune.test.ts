@@ -54,6 +54,7 @@ describe("buildServerGcScript", () => {
       `${sha("e")}|500|ghcr.io/acme/ocd:sha-1|`,  // protected deployment artifact
       `${sha("f")}|600|other:latest|`,            // unused foreign image with one tag
       `${sha("g")}|700||`,                        // pulled by digest only: no tag, one repo digest
+      `${sha("h")}|800|||r1@sha256:1,r2@sha256:2`, // no tag, digests from two repositories
     ].join("\n") + "\n");
     writeFileSync(join(dir, "containers"), `c1 ${sha("a")} running\nc2 ${sha("d")} exited\n`);
     writeFileSync(join(dir, "calls"), "");
@@ -67,6 +68,7 @@ case "$*" in
   "image ls -aq --no-trunc") img | cut -d'|' -f1 ;;
   "image ls --no-trunc --format {{.Tag}} {{.ID}}") img | awk -F'|' '{n=split($3,t,","); if(n==0) print "<none> "$1; for(i=1;i<=n;i++) print "tag "$1}' ;;
   "image ls --no-trunc --format {{.Repository}}:{{.Tag}} {{.ID}}") img | awk -F'|' '{n=split($3,t,","); if(n==0) print "repo:<none> "$1; for(i=1;i<=n;i++) print t[i]" "$1}' ;;
+  "image inspect --format {{range .RepoDigests}}{{println .}}{{end}} "*) shift 3; for id in "$@"; do img | awk -F'|' -v id="$id" '$1==id{n=split($5,d,","); for(i=1;i<=n;i++) print d[i]}'; done ;;
   "image inspect --format {{.ID}} "*) img | awk -F'|' -v r="$5" '{n=split($3,t,","); for(i=1;i<=n;i++) if(t[i]==r) print $1}' | grep . ;;
   "image inspect --format "*) shift 4; for id in "$@"; do img | awk -F'|' -v id="$id" '$1==id{n=split($3,t,","); j="["; for(i=1;i<=n;i++) j=j (i>1?",":"") "\\""t[i]"\\""; j=j"]"; if(n==0) j="null"; print $1"|"$2"|"j"|"$4}'; done ;;
   "image rm "*) shift 2; rc=0; for x in "$@"; do
@@ -74,7 +76,13 @@ case "$*" in
         tags=$(grep "^$x|" "$S/images" | cut -d'|' -f3)
         if awk -v x="$x" '$2==x' "$S/containers" | grep -q .; then rc=1; continue; fi
         case "$tags" in *,*) rc=1; continue ;; esac
+        case "$(grep "^$x|" "$S/images" | cut -d'|' -f5)" in *,*) rc=1; continue ;; esac
         grep -v "^$x|" "$S/images" > "$S/i2"; mv "$S/i2" "$S/images"
+      elif case "$x" in *@*) true ;; *) false ;; esac; then
+        line=$(img | awk -F'|' -v r="$x" '{n=split($5,d,","); for(i=1;i<=n;i++) if(d[i]==r) print}')
+        [ -n "$line" ] || { rc=1; continue; }
+        id=\${line%%|*}; rest=$(echo "$line" | cut -d'|' -f5 | tr ',' '\\n' | grep -vx "$x" | paste -sd, -)
+        if [ -z "$rest" ]; then grep -v "^$id|" "$S/images" > "$S/i2"; else awk -F'|' -v OFS='|' -v id="$id" -v d="$rest" '$1==id{$5=d}1' "$S/images" > "$S/i2"; fi; mv "$S/i2" "$S/images"
       else
         line=$(img | awk -F'|' -v r="$x" '{n=split($3,t,","); for(i=1;i<=n;i++) if(t[i]==r) print}')
         [ -n "$line" ] || { rc=1; continue; }
@@ -105,6 +113,7 @@ esac
     expect(out).toContain(`OCD_REMOVED\t${sha("c")}`);
     expect(out).toContain(`OCD_REMOVED\t${sha("f")}`);
     expect(out).toContain(`OCD_REMOVED\t${sha("g")}`);
+    expect(out).toContain(`OCD_REMOVED\t${sha("h")}`);
     expect(out).not.toContain("OCD_SKIPPED");
     const remaining = readFileSync(join(dir, "images"), "utf8");
     expect(remaining).toContain(sha("a"));

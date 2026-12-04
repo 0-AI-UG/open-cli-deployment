@@ -207,6 +207,14 @@ export function buildServerGcScript(opts: GcRunOptions): string {
       "  untagged_ids=''",
       `  for id in $reclaimable_ids; do printf '%s\\n' "$tagged_ids" | grep -Fxq "$id" || untagged_ids="$untagged_ids $id"; done`,
       `  [ -z "$untagged_ids" ] || docker image rm $untagged_ids >/dev/null 2>&1 || true`,
+      // An image referenced from several repositories cannot be removed by ID without force;
+      // dropping each repo@digest reference removes it with the last one.
+      `  leftover_ids=''; present_ids=$(docker image ls -aq --no-trunc)`,
+      `  for id in $untagged_ids; do printf '%s\\n' "$present_ids" | grep -Fxq "$id" && leftover_ids="$leftover_ids $id"; done`,
+      `  if [ -n "$leftover_ids" ]; then`,
+      `    digest_refs=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' $leftover_ids 2>/dev/null || true)`,
+      `    [ -z "$digest_refs" ] || docker image rm $digest_refs >/dev/null 2>&1 || true`,
+      "  fi",
       `  remaining_ids=$(docker image ls -aq --no-trunc)`,
       "  for id in $reclaimable_ids; do",
       `    if printf '%s\\n' "$remaining_ids" | grep -Fxq "$id"; then printf 'OCD_SKIPPED\\t%s\\n' "$id"; else printf 'OCD_REMOVED\\t%s\\n' "$id"; fi`,
