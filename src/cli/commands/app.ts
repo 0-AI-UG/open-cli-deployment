@@ -304,6 +304,22 @@ async function replicaEvents(args: string[]): Promise<void> {
   );
 }
 
+async function ipBlocks(command: string, args: string[]): Promise<void> {
+  const [name, ...ips] = args;
+  const listing = command === "ip-blocks";
+  const usage = `ocd app ${command} <app>${listing ? "" : " <ip-or-cidr>..."}`;
+  if (!name || (listing ? ips.length !== 0 : ips.length === 0) || args.some((arg) => arg.startsWith("-"))) {
+    throw new Error(`Usage: ${usage}`);
+  }
+  const app = await resolveApp(name);
+  const path = `/api/apps/${app.id}/ip-blocks`;
+  const result = listing
+    ? await get<{ blocked_ips: string[] }>(path)
+    : await post<{ blocked_ips: string[] }>(path, { ips, blocked: command === "block-ip" });
+  if (result.blocked_ips.length === 0) console.log("No IP blocks");
+  else console.log(result.blocked_ips.join("\n"));
+}
+
 function usage(): void {
   console.log(`${BOLD}Usage:${RESET} ocd app <command> [args]
 
@@ -314,7 +330,10 @@ function usage(): void {
   availability <app>           Show trailing availability
   events <app>                 List recent replica events
   reload-env <app> --force     Recreate only this app from its immutable image
-  redeploy <app>               Recreate using the stored immutable image and configuration${RESET}`);
+  redeploy <app>               Recreate using the stored immutable image and configuration
+  ip-blocks <app>                  List public HTTP(S) ingress IP blocks
+  block-ip <app> <ip-or-cidr>...   Block client IPs or CIDR ranges on public HTTP(S) ingress
+  unblock-ip <app> <ip-or-cidr>... Remove IP or CIDR blocks${RESET}`);
 }
 
 export async function app(args: string[]): Promise<void> {
@@ -332,6 +351,9 @@ export async function app(args: string[]): Promise<void> {
     case "metrics": return metrics(rest);
     case "availability": return availability(rest);
     case "events": return replicaEvents(rest);
+    case "ip-blocks":
+    case "block-ip":
+    case "unblock-ip": return ipBlocks(command, rest);
     case "reload-env": return reloadEnvironment(rest);
     case "deploy":
     case "redeploy": return redeployExisting(rest);

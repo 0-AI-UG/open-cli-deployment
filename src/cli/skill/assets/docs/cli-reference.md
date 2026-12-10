@@ -60,6 +60,9 @@ ocd app availability <app>
 ocd app events <app>
 ocd app reload-env <app> --force
 ocd app redeploy <app>
+ocd app ip-blocks <app>
+ocd app block-ip <app> <ip-or-cidr>...
+ocd app unblock-ip <app> <ip-or-cidr>...
 ocd logs <app> [--tail=N]
 ocd restart <app>
 ocd pause <app>

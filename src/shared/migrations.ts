@@ -2923,6 +2923,17 @@ export const migrations: Migration[] = [
     description: "Dedicated GitHub CI runners and deployment check policies",
     up(db) { initializeCiSchema(db); },
   },
+  {
+    version: 130,
+    description: "Store per-app ingress IP blocks",
+    up(db) {
+      db.run(`CREATE TABLE IF NOT EXISTS app_ip_blocks (
+        app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+        ip TEXT NOT NULL,
+        PRIMARY KEY (app_id, ip)
+      )`);
+    },
+  },
 ];
 
 /** Helper for migration 82: merge two v2 entry lists (override wins by key) and
