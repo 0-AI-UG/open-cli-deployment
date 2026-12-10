@@ -1,4 +1,5 @@
-FROM oven/bun:1.3.5 AS build
+# Bun 1.4.1 fixes standalone Apple Silicon signatures on macOS 27.
+FROM oven/bun:1.4.1 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile

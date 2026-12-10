@@ -71,7 +71,8 @@ bun run build
 ```
 
 Changes to CLI compilation or embedded agent documentation should also run
-`bun run build:cli`. Changes to build infrastructure should run the relevant
+`bun run build:cli` with Bun 1.4.1 or newer for valid macOS executables.
+Changes to build infrastructure should run the relevant
 component test when Docker is available.
 
 ## Pull requests
