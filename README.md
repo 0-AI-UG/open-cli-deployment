@@ -2,7 +2,7 @@
 
 # Open CLI Deployment
 
-**A self-hosted, CLI-first platform for deploying containers to your own servers.**
+**Deploy containers to your own Hetzner Cloud servers with one command.**
 
 [![CI](https://github.com/0-AI-UG/open-cli-deployment/actions/workflows/ci.yml/badge.svg)](https://github.com/0-AI-UG/open-cli-deployment/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/0-AI-UG/open-cli-deployment)](https://github.com/0-AI-UG/open-cli-deployment/releases/latest)
@@ -11,14 +11,106 @@
 
 </div>
 
-Open CLI Deployment (OCD) builds immutable OCI images from Git and reconciles
-them onto Hetzner Cloud servers. You operate it through the `ocd` CLI while a small,
-self-hosted panel keeps desired state, credentials, deployment history, and
-recovery operations in one place.
+Open CLI Deployment (OCD) is a self-hosted deployment platform. Describe an app in
+a small JSON file, run `ocd deploy`, and OCD builds or pulls the image, starts it
+on your servers, sets up HTTPS routing, and checks that it is healthy. A web panel
+shows what is running; the `ocd` CLI changes it.
 
 <p align="center">
-  <img src="docs/screenshots/panel.gif" alt="The OCD panel: fleet overview, a stack, an app and its deployment history, and infrastructure" width="960">
+  <img src="docs/screenshots/demo.gif" alt="Creating a manifest with ocd init, deploying it with ocd deploy, and the running app in the OCD panel" width="900">
 </p>
+<p align="center"><sub>Recorded with the real CLI and panel on demo data; the server work is simulated and sped up.</sub></p>
+
+## Features
+
+- **Your infrastructure.** OCD manages servers, private networking, firewalls, and
+  volumes in your own Hetzner Cloud project.
+- **Build from Git or use any image.** Dockerfiles build on your own build server;
+  prebuilt images from any OCI registry need no build setup.
+- **Configuration in your repository.** One manifest per app, or a stack manifest
+  for several apps that depend on each other.
+- **Immutable releases.** Every deployment is pinned to an image digest and kept in
+  the history, so you can return to an earlier version.
+- **Day-two operations.** Logs, shells, file copies, moves between servers, and
+  recovery of failed operations from the CLI.
+- **Optional GitHub integration.** Deploy on push, and run GitHub Actions on your
+  own servers.
+
+## Requirements
+
+| | |
+| --- | --- |
+| **Hetzner Cloud** | An account and an API token with read and write access. OCD runs on Hetzner Cloud only. |
+| **A domain** | A hostname for the panel, such as `panel.example.com`, at any DNS provider. |
+| **Your machine** | macOS or Linux (x64 or arm64). Docker is needed once, for `ocd bootstrap`. |
+
+## Quick start
+
+**1. Install the CLI**
+
+```sh
+curl -fsSL https://github.com/0-AI-UG/open-cli-deployment/releases/latest/download/install.sh | sh
+```
+
+**2. Create your panel**
+
+```sh
+ocd bootstrap --domain=panel.example.com
+```
+
+This creates one server and one volume in your Hetzner project, which Hetzner bills
+to you. When the server has an IP address, OCD prints the DNS record to create and
+waits for it. It then opens the browser so you can create your account and passkey,
+and logs the CLI in.
+
+**3. Deploy an app**
+
+```sh
+mkdir hello && cd hello
+ocd init --image=traefik/whoami --port=80
+ocd deploy
+```
+
+`ocd deploy` prints the app's URL. Until you set a default app domain, that is a
+`nip.io` address with a self-signed certificate, so the browser shows a warning.
+
+See [Getting started](docs/getting-started.md) for app domains, building from a
+Dockerfile, upgrades, and removing everything again.
+
+## Configuration
+
+`ocd init` writes a `.ocd-deploy.json` like this one, which builds from Git:
+
+```json
+{
+  "$schema": 1,
+  "name": "Example API",
+  "build": {
+    "repository": "https://github.com/example/example-api.git",
+    "branch": "main",
+    "dockerfile": "Dockerfile",
+    "context": ".",
+    "image_repository": "ghcr.io/example/example-api",
+    "webhook": false
+  },
+  "suggested_app_name": "example-api",
+  "container_port": 3000,
+  "domain": "api.example.com",
+  "placement": { "server-1": 1 },
+  "health_check": { "path": "/healthz" },
+  "environment": "production",
+  "env": {
+    "NODE_ENV": "production",
+    "DATABASE_URL": { "from": "environment.DATABASE_URL" }
+  },
+  "volume": null
+}
+```
+
+Secrets stay out of the file: `env` refers to values stored with `ocd envs set`.
+The [app manifest](src/cli/skill/assets/docs/app-manifest.md) and
+[stack manifest](src/cli/skill/assets/docs/stack-manifest.md) references list every
+field.
 
 ## How it works
 
@@ -33,133 +125,33 @@ recovery operations in one place.
  └─────────────────┘                                                └──────────────────┘
 ```
 
-The panel stores what should run; its engine builds images, provisions
-infrastructure, and reconciles containers onto the servers you place them on.
-
-## Why OCD?
-
-- **Your Hetzner account:** OCD provisions and manages servers, the private
-  network, firewall, volumes, and object storage in your Hetzner Cloud project.
-- **Immutable releases:** deployments and re-releases use digest-qualified images.
-- **Git-based configuration:** keep single-app or multi-app manifests beside the
-  code they deploy.
-- **Operational controls:** inspect logs, open a shell, copy files, pause, move,
-  and recover failed operations from the CLI. The panel is for reading and
-  configuration; operations run through the CLI.
-- **GitHub Actions CI:** run workflows on dedicated or shared build servers,
-  with optional checks that gate repository deployments. See [CI setup](src/cli/skill/assets/docs/ci-runners.md).
-- **Portable integrations:** use HTTPS Git hosts and OCI registries rather
-  than a closed hosting ecosystem.
-
-## Requirements
-
-To run a panel you need a Hetzner Cloud account and API token. OCD runs on
-Hetzner Cloud only. Hetzner Object Storage (access key and secret key) is
-needed for buckets, app storage bindings, and panel backups.
-
-The CLI supports macOS and Linux on x64 and arm64. App builds require an OCD
-BuildKit worker or a prebuilt image in an OCI registry.
-
-## Quick start
-
-Install the latest CLI release and start the guided bootstrap:
-
-```sh
-curl -fsSL https://github.com/0-AI-UG/open-cli-deployment/releases/latest/download/install.sh | sh
-ocd bootstrap
-```
-
-The wizard provisions a managed Hetzner server for the panel. It verifies
-access, deploys the panel, and guides you through browser setup. Omit `--domain` to use a generated `nip.io` address:
-
-```sh
-HETZNER_API_TOKEN=... ocd bootstrap \
-  --domain=panel.example.com
-```
-
-Once the panel is ready, log in and check that all deployment prerequisites are
-configured:
-
-```sh
-ocd login https://panel.example.com
-ocd registry login registry.example.com/team --username=registry-user
-ocd source login git.example.com --username=git-user # private Git only
-ocd doctor
-```
-
-## Deploy an app
-
-Applications are described by a `.ocd-deploy.json` manifest. A minimal app
-built from Git looks like this:
-
-```json
-{
-  "$schema": 1,
-  "name": "Example API",
-  "build": {
-    "repository": "https://github.com/example/example-api.git",
-    "branch": "main",
-    "dockerfile": "Dockerfile",
-    "image_repository": "ghcr.io/example/example-api"
-  },
-  "container_port": 3000,
-  "health_check": { "path": "/healthz" },
-  "environment": "production",
-  "env": {
-    "NODE_ENV": "production",
-    "DATABASE_URL": { "from": "environment.DATABASE_URL" }
-  }
-}
-```
-
-Validate and deploy it:
-
-```sh
-ocd manifest validate .ocd-deploy.json
-ocd deploy .ocd-deploy.json
-ocd logs example-api --tail=200
-```
-
-Use `ocd envs set` or `ocd envs generate` to create referenced values before
-deploying. Stack manifests can connect multiple apps and infer startup order
-from references such as `apps.database.outputs.URL`.
+The panel stores the desired state, encrypted credentials, and deployment history.
+Its engine builds images, provisions infrastructure, and keeps the containers on
+your servers in line with the manifests over SSH.
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md) for concepts, manifests,
-infrastructure, networking, storage, releases, and recovery. The CLI also ships
-the complete deployment guide as an installable skill for supported coding
-agents:
+- [Getting started](docs/getting-started.md)
+- [CLI reference](src/cli/skill/assets/docs/cli-reference.md)
+- [All guides](docs/README.md): networking, storage, CI runners, backups, recovery
 
-```sh
-ocd skill list
-ocd skill install --agent <agent>
-```
+Coding agents can use the same documentation as a skill:
+`ocd skill install --agent <agent>`.
 
-## Development
+## Project status
 
-OCD is built with Bun, TypeScript, React, and Docker.
-
-```sh
-git clone https://github.com/0-AI-UG/open-cli-deployment.git
-cd open-cli-deployment
-bun install --frozen-lockfile
-bun run typecheck
-bun run test
-bun run build
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and pull
-request checklist. Please report security issues according to
-[SECURITY.md](SECURITY.md), not in a public issue.
-
-## Status
-
-OCD is used in production by its maintainers, but it is pre-1.0: manifests and
-CLI flags can still change between minor releases. Check the
+OCD runs its maintainers' production workloads but is pre-1.0: manifests and CLI
+flags can change between minor releases. Read the
 [release notes](https://github.com/0-AI-UG/open-cli-deployment/releases) before
 upgrading.
 
+## Contributing
+
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers
+the setup; `bun run dev:demo` starts the panel with demo data and no cloud account.
+Report security issues as described in [SECURITY.md](SECURITY.md), not in a public
+issue.
+
 ## License
 
-Open CLI Deployment is available under the [MIT License](LICENSE).
+[MIT](LICENSE)

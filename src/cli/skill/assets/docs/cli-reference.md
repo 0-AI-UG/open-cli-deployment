@@ -3,6 +3,21 @@
 This is a task-oriented command map. Run `ocd <command> --help` for every flag
 and alias supported by that command.
 
+## Setup
+
+```text
+ocd bootstrap [--domain=HOSTNAME] [--app-domain=SUFFIX] [--server-type=TYPE]
+    [--location=LOCATION] [--volume-size=GB] [--image=REF] [--no-open]
+ocd login <panel-url>
+ocd init [--image=REF] [--name=NAME] [--port=PORT] [--server=NAME]
+    [--image-repository=REF] [--force]
+```
+
+`bootstrap` creates a panel on a new Hetzner server and needs a running local
+Docker. Use a real `--domain`: without one the panel has a self-signed certificate,
+on which Chromium browsers refuse the required passkey. `init` writes a starter
+`.ocd-deploy.json` for the current directory and deploys nothing.
+
 ## Build and delivery
 
 ```text

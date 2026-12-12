@@ -53,8 +53,8 @@ export async function handleSetupComplete(request: Request): Promise<Response> {
     const passwordHash = await Bun.password.hash(password, "bcrypt");
     db.insertUser({ id: userId, username, password_hash: passwordHash });
 
-    // Store non-secret settings
-    db.saveSetting("default_domain_suffix", suffix);
+    // A blank field keeps the suffix given to `ocd bootstrap --app-domain`.
+    if (suffix) db.saveSetting("default_domain_suffix", suffix);
 
     // Return temp token for mandatory 2FA setup
     const createdUser = db.getUserById(userId)!;

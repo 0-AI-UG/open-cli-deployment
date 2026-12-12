@@ -4,6 +4,7 @@ Guides for running and operating OCD.
 
 ## Start here
 
+- [Getting started](getting-started.md)
 - [Core concepts](../src/cli/skill/assets/docs/concepts.md)
 - [App manifest](../src/cli/skill/assets/docs/app-manifest.md)
 - [Stack manifest](../src/cli/skill/assets/docs/stack-manifest.md)

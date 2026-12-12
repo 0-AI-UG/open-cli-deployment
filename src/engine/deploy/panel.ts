@@ -14,7 +14,7 @@
 //     host via systemd-run so the panel can kill and replace itself without
 //     SSH blocking. All DB writes happen BEFORE dispatch so they land even
 //     if the panel container is destroyed seconds later.
-import { resolve4 } from "node:dns/promises";
+import { Resolver, resolve4 } from "node:dns/promises";
 import * as db from "../../shared/db.ts";
 import { hetzner } from "../../shared/hetzner/index.ts";
 import {
@@ -35,14 +35,42 @@ function log(context: string, ...args: any[]) {
   console.log(`[${new Date().toISOString()}] [panel:${context}]`, ...args);
 }
 
-/** Best-effort check that `domain` has an A record pointing at `ip`. */
+/** Best-effort check that `domain` has an A record pointing at `ip`. Public
+ * resolvers are asked too: the local one may have cached the missing record. */
 async function checkDnsResolves(domain: string, ip: string): Promise<boolean> {
-  try {
-    const addrs = await resolve4(domain);
-    return addrs.includes(ip);
-  } catch {
-    return false;
+  const publicResolver = new Resolver({ timeout: 3000, tries: 1 });
+  publicResolver.setServers(["1.1.1.1", "8.8.8.8"]);
+  const answers = await Promise.allSettled([resolve4(domain), publicResolver.resolve4(domain)]);
+  return answers.some((answer) => answer.status === "fulfilled" && answer.value.includes(ip));
+}
+
+const DNS_POLL_MS = 10_000;
+const DNS_WAIT_POLLS = 90; // 15 minutes
+
+/**
+ * Hold bootstrap until the operator's A record is live. Traefik requests the
+ * certificate as soon as the panel route exists, and a failed first attempt is
+ * not reliably repeated, so the record must come first. Gives up after 15
+ * minutes; the panel is then installed anyway and reported as unreachable.
+ */
+export async function waitForDns(
+  domain: string,
+  ip: string,
+  onProgress: ProgressFn,
+  deps: { check?: typeof checkDnsResolves; sleep?: (ms: number) => Promise<unknown> } = {},
+): Promise<boolean> {
+  const check = deps.check ?? checkDnsResolves;
+  const sleep = deps.sleep ?? Bun.sleep;
+  for (let poll = 0; poll < DNS_WAIT_POLLS; poll++) {
+    if (await check(domain, ip)) {
+      onProgress("dns", `${domain} points at ${ip}`);
+      return true;
+    }
+    if (poll % 6 === 0) onProgress("dns", `Waiting for DNS: create an A record  ${domain} → ${ip}`);
+    await sleep(DNS_POLL_MS);
   }
+  onProgress("dns", "DNS is still not pointing at the server; continuing without it");
+  return false;
 }
 
 /**
@@ -188,6 +216,8 @@ export async function bootstrapPanel(
       status: "provisioning",
     });
     onProgress("server", `Server created: ${serverIp}`);
+    // Announced now so the record can propagate while the server boots.
+    if (domain) onProgress("dns", `Create an A record at your DNS provider: ${domain} → ${serverIp}`);
 
     // No domain supplied → derive a self-resolving <ip>.nip.io domain now that
     // we know the IP, and serve it with Traefik's default (self-signed) cert.
@@ -214,10 +244,8 @@ export async function bootstrapPanel(
     db.updateServerStatus(dbServer.id, "ready");
 
     // 5. DNS is always operator-owned. OCD reports the record to create and
-    //    observes propagation, but never mutates DNS.
-    if (opts.domain) {
-      onProgress("dns", `Create an A record with your DNS provider: ${domain} → ${serverIp}`);
-    }
+    //    waits for it, but never mutates DNS.
+    if (opts.domain) await waitForDns(opts.domain, serverIp, onProgress);
 
     // 6. Create + mount volume
     onProgress("artifact", `Creating ${opts.volumeSize}GB persistent volume...`);

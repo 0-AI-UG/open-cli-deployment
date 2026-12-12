@@ -8,6 +8,25 @@ export interface CLIConfig {
   insecure_tls?: boolean;
 }
 
+/** Panels bootstrapped without a domain use `<ip>.nip.io`, which cannot get a
+ * public certificate and is always served with a self-signed one. */
+export function usesSelfSignedTls(panelUrl: string): boolean {
+  try {
+    return new URL(panelUrl).hostname.endsWith(".nip.io");
+  } catch {
+    return false;
+  }
+}
+
+export function panelFetcher(insecureTls: boolean): typeof fetch {
+  return insecureTls
+    ? ((input: string | URL | Request, init?: RequestInit) => fetch(input, {
+        ...init,
+        tls: { rejectUnauthorized: false },
+      } as RequestInit)) as typeof fetch
+    : fetch;
+}
+
 function getConfigDir(): string {
   const xdg = process.env.XDG_CONFIG_HOME;
   const base = xdg || path.join(process.env.HOME || "~", ".config");

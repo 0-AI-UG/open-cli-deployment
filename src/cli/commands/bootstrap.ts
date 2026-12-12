@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCliArgs, positiveIntegerFlag } from "../args.ts";
-import { savePanelUrl } from "../config.ts";
-import { BOLD, DIM, GREEN, RESET } from "../format.ts";
+import { openBrowser } from "../browser.ts";
+import { panelFetcher, savePanelUrl, usesSelfSignedTls } from "../config.ts";
+import { BOLD, DIM, GREEN, RESET, YELLOW } from "../format.ts";
 import { promptHidden, promptLine } from "../prompt.ts";
 import { VERSION } from "../version.ts";
 import { login } from "./login.ts";
@@ -42,7 +43,8 @@ Interactively create a panel on a new Hetzner Cloud server.
 This command does not require an existing panel login.
 
 ${BOLD}Options:${RESET}
-  --domain=HOSTNAME         Panel hostname; omit for a self-signed nip.io address
+  --domain=HOSTNAME         Panel hostname (recommended); omit for a self-signed
+                            nip.io address, which Chromium browsers cannot set up
   --app-domain=SUFFIX       Default application domain suffix
   --server-type=TYPE        Hetzner server type (default: cx23)
   --location=LOCATION       Hetzner location (default: nbg1)
@@ -50,7 +52,9 @@ ${BOLD}Options:${RESET}
   --image=REF               Bootstrap image tag or digest
   --no-open                 Do not open the setup page after deployment
 
-The Hetzner API token is read from HETZNER_API_TOKEN, or prompted for.`);
+Requires Docker on this machine, only while the installer runs. The Hetzner API
+token is read from HETZNER_API_TOKEN, or prompted for. Without a terminal, unset
+options use their defaults.`);
 }
 
 async function capture(command: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -87,8 +91,18 @@ async function runStreaming(command: string[], env?: Record<string, string>): Pr
   return { code, output };
 }
 
-async function requireCommand(name: string): Promise<void> {
-  if (!Bun.which(name)) throw new Error(`${name} is required but was not found in PATH`);
+async function requireDocker(): Promise<void> {
+  if (!Bun.which("docker")) {
+    throw new Error("Docker is required to run the one-time installer. Install it from https://docs.docker.com/get-docker/ and retry");
+  }
+  const info = await capture(["docker", "info", "--format", "{{.ServerVersion}}"]);
+  if (info.code !== 0) throw new Error("Docker is installed but not running. Start Docker and retry");
+}
+
+/** Optional settings are only asked for interactively; scripts and CI get the
+ * documented default instead of a prompt nobody can answer. */
+async function optionalSetting(value: string, question: string): Promise<string> {
+  return value || (process.stdin.isTTY ? promptLine(question) : "");
 }
 
 async function resolveImage(image: string): Promise<string> {
@@ -101,24 +115,6 @@ async function resolveImage(image: string): Promise<string> {
     throw new Error(`Docker did not return an immutable digest for ${image}`);
   }
   return digest;
-}
-
-function openBrowser(url: string): void {
-  const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-  Bun.spawn([command, url], { stdout: "ignore", stderr: "ignore" });
-}
-
-function insecureTlsFor(url: string): boolean {
-  return new URL(url).hostname.endsWith(".nip.io");
-}
-
-function panelFetcher(insecureTls: boolean): typeof fetch {
-  return insecureTls
-    ? ((input: string | URL | Request, init?: RequestInit) => fetch(input, {
-        ...init,
-        tls: { rejectUnauthorized: false },
-      } as RequestInit)) as typeof fetch
-    : fetch;
 }
 
 async function waitForBrowserSetup(panelUrl: string, insecureTls: boolean): Promise<void> {
@@ -149,33 +145,45 @@ async function waitForBrowserSetup(panelUrl: string, insecureTls: boolean): Prom
     }
     await Bun.sleep(2_000);
   }
-  throw new Error(`Timed out waiting for browser setup at ${panelUrl}`);
+  throw new Error(`Timed out waiting for browser setup. The panel is running: finish setup at ${panelUrl}, then run: ocd login ${panelUrl}`);
 }
 
 export async function bootstrap(args: string[]): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) return usage();
   const { flags } = parseCliArgs(args, schema, { maxPositionals: 0 });
-  await requireCommand("docker");
+  const serverType = stringFlag(flags, "server-type") || "cx23";
+  const location = stringFlag(flags, "location") || "nbg1";
+  const volumeSize = positiveIntegerFlag(flags["volume-size"], "volume-size", { defaultValue: 10 })!;
+  await requireDocker();
 
-  const requestedImage = stringFlag(flags, "image") || DEFAULT_IMAGE;
-  const imageRef = await resolveImage(requestedImage);
+  console.log(`This creates a ${BOLD}${serverType}${RESET} server and a ${BOLD}${volumeSize} GB${RESET} volume in ${BOLD}${location}${RESET}, billed to your Hetzner account.\n`);
+  const domain = await optionalSetting(stringFlag(flags, "domain"), "Panel domain, for example panel.example.com: ");
+  if (!domain) {
+    console.log(`${YELLOW}Without a domain the panel uses a self-signed certificate.${RESET} Chrome and other Chromium browsers
+refuse to register the required passkey on such a site, so setup needs a browser that allows it.
+Use a (sub)domain you control if you can.`);
+    if (process.stdin.isTTY && !/^y(es)?$/i.test(await promptLine("Continue without a domain? [y/N] "))) {
+      throw new Error("Cancelled; nothing was created");
+    }
+  }
+  const appDomain = await optionalSetting(stringFlag(flags, "app-domain"), "Default application domain (optional): ");
+  if (!process.env.HETZNER_API_TOKEN) {
+    const token = process.stdin.isTTY ? await promptHidden("Hetzner API token (read & write): ") : "";
+    if (!token) throw new Error("HETZNER_API_TOKEN is required");
+    process.env.HETZNER_API_TOKEN = token;
+  }
+
+  const imageRef = await resolveImage(stringFlag(flags, "image") || DEFAULT_IMAGE);
   const generatedDir = mkdtempSync(join(tmpdir(), "ocd-bootstrap-"));
   const configPath = join(generatedDir, "panel.json");
   try {
-    const domain = stringFlag(flags, "domain") || await promptLine("Panel domain (leave blank for nip.io): ");
-    const appDomain = stringFlag(flags, "app-domain") || await promptLine("Default application domain (optional): ");
-    if (!process.env.HETZNER_API_TOKEN) {
-      const token = await promptHidden("Hetzner API token: ");
-      if (!token) throw new Error("HETZNER_API_TOKEN is required");
-      process.env.HETZNER_API_TOKEN = token;
-    }
     const config: BootstrapConfig = {
       panel_image_ref: imageRef,
       ...(domain ? { domain } : {}),
       ...(appDomain ? { default_domain_suffix: appDomain } : {}),
-      server_type: stringFlag(flags, "server-type") || "cx23",
-      server_location: stringFlag(flags, "location") || "nbg1",
-      volume_size: positiveIntegerFlag(flags["volume-size"], "volume-size", { defaultValue: 10 }),
+      server_type: serverType,
+      server_location: location,
+      volume_size: volumeSize,
     };
     const expectedUrl = domain ? `https://${domain}` : "";
 
@@ -192,7 +200,7 @@ export async function bootstrap(args: string[]): Promise<void> {
     const deployed = result.output.match(/Panel deployed (?:to|:) https:\/\/([^\s]+)/)?.[1];
     const panelUrl = deployed ? `https://${deployed}` : expectedUrl;
     if (!panelUrl) throw new Error("Bootstrap succeeded but did not report the panel URL");
-    const insecureTls = insecureTlsFor(panelUrl);
+    const insecureTls = usesSelfSignedTls(panelUrl);
     console.log(`\n${GREEN}Panel bootstrap completed.${RESET}`);
     savePanelUrl(panelUrl, insecureTls);
     console.log(`Finish first-user and passkey setup at ${BOLD}${panelUrl}${RESET}`);
@@ -201,6 +209,7 @@ export async function bootstrap(args: string[]): Promise<void> {
     console.log(`${GREEN}Browser setup complete.${RESET} Starting CLI authentication…`);
     await login([panelUrl], { insecureTls });
     await doctor([]);
+    console.log(`\n${BOLD}Deploy your first app${RESET}\n  ocd init      Create a manifest for this directory\n  ocd deploy    Deploy it`);
   } finally {
     rmSync(generatedDir, { recursive: true, force: true });
   }

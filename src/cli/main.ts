@@ -25,6 +25,7 @@ import { runners } from "./commands/runners.ts";
 import { doctor } from "./commands/doctor.ts";
 import { registry, source } from "./commands/connections.ts";
 import { bootstrap } from "./commands/bootstrap.ts";
+import { init } from "./commands/init.ts";
 import { BOLD, DIM, RESET } from "./format.ts";
 import { VERSION } from "./version.ts";
 
@@ -60,6 +61,7 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   registry,
   source,
   bootstrap,
+  init,
 };
 
 function printUsage(): void {
@@ -70,6 +72,7 @@ ${BOLD}Usage:${RESET} ocd <command> [args]
 ${BOLD}Commands:${RESET}
   bootstrap              Create and configure a new OCD panel
   login <panel-url>      Log in to a panel
+  init                   Create a starter app manifest for this directory
   status                 Dashboard overview
   apps                   List all apps
   app <command>          Inspect and manage an existing app

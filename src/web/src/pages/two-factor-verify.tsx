@@ -4,6 +4,7 @@ import { post } from "../api/client.ts";
 import { useAuth, login, logout } from "../stores/auth.ts";
 import { Spinner, Btn, Card, AuthShell, InlineNotice } from "../components/ui.tsx";
 import { PasskeyUnsupported } from "../components/passkey-unsupported.tsx";
+import { passkeyError } from "../lib/passkey-error.ts";
 import { Fingerprint } from "lucide-react";
 
 export function TwoFactorVerifyPage() {
@@ -23,7 +24,7 @@ export function TwoFactorVerifyPage() {
       login(res.token, res.user);
       window.location.hash = "#/";
     } catch (err: any) {
-      setError(err.name === "NotAllowedError" ? "Passkey verification was cancelled." : err.message || "Passkey verification failed");
+      setError(passkeyError(err, "verification"));
     } finally {
       setLoading(false);
     }

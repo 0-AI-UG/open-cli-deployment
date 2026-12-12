@@ -35,8 +35,8 @@ export function PanelSettings() {
 
   useEffect(() => { refresh(); }, []);
 
-  // Pushing to main redeploys the panel automatically; this is the manual
-  // fallback when that pipeline did not run. There is no CLI equivalent.
+  // The upgrade path for self-hosted panels. Only a panel wired to the release
+  // webhook is also redeployed automatically. There is no CLI equivalent.
   const redeployLatest = async () => {
     if (!latest) return;
     if (!await confirm(
@@ -65,7 +65,7 @@ export function PanelSettings() {
       <NtfyServiceSettings />
       {panel === undefined ? <SkeletonCard rows={4} label="Loading panel" /> : !panel ? <Card><EmptyState icon={ServerIcon} message="Not a self-hosted panel" description="This instance is not managed as a self-hosted panel app." /></Card> : (
         <Card className="overflow-hidden">
-          <CardHeader icon={<ServerIcon size={15} />} title="Panel (self-hosted)" description="Redeploys automatically when main is pushed" actions={<StatusBadge status={panel.status} />} />
+          <CardHeader icon={<ServerIcon size={15} />} title="Panel (self-hosted)" description="Runs the image published from the OCD main branch" actions={<StatusBadge status={panel.status} />} />
           <div>
             <DataRow label="Domain" mono className="relative transition-colors hover:bg-subtle/50">
               <a href={`https://${panel.domain}`} target="_blank" rel="noreferrer" className="stretched-link break-all text-fg underline decoration-line-strong underline-offset-2">{panel.domain}</a>

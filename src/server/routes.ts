@@ -461,7 +461,9 @@ export const apiRoutes = {
     const id = parseInt(new URL(req.url).pathname.split("/")[3], 10);
     return handleGetOperation(req, id);
   }},
-  "/api/operations/:id/events": { GET: (req: Request) => {
+  // Long poll: waits up to 25 s for the next step, beyond Bun's default 10 s idle timeout.
+  "/api/operations/:id/events": { GET: (req: Request, server: Server<unknown>) => {
+    server.timeout(req, 30);
     const id = parseInt(new URL(req.url).pathname.split("/")[3], 10);
     return handleOperationEvents(req, id);
   }},

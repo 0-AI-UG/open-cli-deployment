@@ -66,6 +66,7 @@ storage are Hetzner Cloud resources managed by OCD.
 ```bash
 ocd bootstrap
 ocd login https://panel.example.com
+ocd init
 ocd doctor
 ocd manifest validate .ocd-deploy.json
 ocd deploy --dry-run
@@ -92,6 +93,7 @@ OCD without GitHub Actions minutes.
 ```text
 ocd bootstrap [--domain=HOSTNAME] [--app-domain=SUFFIX]
     [--server-type=TYPE] [--location=LOCATION]
+ocd init [--image=REF] [--port=PORT] [--server=NAME]
 ocd deploy [manifest] [--commit=sha] [--app=EXISTING_APP]
     [--dry-run] [--config-only]
 ocd deploy stack [manifest] [--config-only] [--commit=sha]
