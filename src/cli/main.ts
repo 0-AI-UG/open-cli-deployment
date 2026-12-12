@@ -1,3 +1,4 @@
+import { ci } from "./commands/ci.ts";
 import { login } from "./commands/login.ts";
 import { apps } from "./commands/apps.ts";
 import { status } from "./commands/status.ts";
@@ -24,6 +25,7 @@ import { runners } from "./commands/runners.ts";
 import { doctor } from "./commands/doctor.ts";
 import { registry, source } from "./commands/connections.ts";
 import { bootstrap } from "./commands/bootstrap.ts";
+import { init } from "./commands/init.ts";
 import { BOLD, DIM, RESET } from "./format.ts";
 import { VERSION } from "./version.ts";
 
@@ -54,10 +56,12 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   gc,
   manifest,
   runners,
+  ci,
   doctor,
   registry,
   source,
   bootstrap,
+  init,
 };
 
 function printUsage(): void {
@@ -68,6 +72,7 @@ ${BOLD}Usage:${RESET} ocd <command> [args]
 ${BOLD}Commands:${RESET}
   bootstrap              Create and configure a new OCD panel
   login <panel-url>      Log in to a panel
+  init                   Create a starter app manifest for this directory
   status                 Dashboard overview
   apps                   List all apps
   app <command>          Inspect and manage an existing app
@@ -89,6 +94,7 @@ ${BOLD}Commands:${RESET}
   ops cancel|retry|finalize <id>  Recover a stuck operation
   servers                Inspect and manage servers
   runners                Manage OCD BuildKit workers and webhooks
+  ci                     Manage dedicated GitHub Actions CI runners
   doctor [manifest]      Check deploy readiness and show exact next actions
   registry               Connect scoped OCI push/pull credentials
   source                 Connect private Git checkout credentials

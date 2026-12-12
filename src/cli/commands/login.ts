@@ -1,12 +1,6 @@
-import { loadConfig, saveConfig } from "../config.ts";
+import { openBrowser } from "../browser.ts";
+import { loadConfig, panelFetcher, saveConfig, usesSelfSignedTls } from "../config.ts";
 import { BOLD, GREEN, DIM, RESET } from "../format.ts";
-
-function openBrowser(url: string): void {
-  const cmd = process.platform === "win32" ? "start"
-    : process.platform === "darwin" ? "open"
-    : "xdg-open";
-  Bun.spawn([cmd, url], { stdout: "ignore", stderr: "ignore" });
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -33,12 +27,10 @@ export async function login(args: string[], options: { insecureTls?: boolean } =
   if (!panelUrl.startsWith("http://") && !panelUrl.startsWith("https://")) {
     panelUrl = "https://" + panelUrl;
   }
-  const panelFetch: typeof fetch = insecureTls
-    ? ((input: string | URL | Request, init?: RequestInit) => fetch(input, {
-        ...init,
-        tls: { rejectUnauthorized: false },
-      } as RequestInit)) as typeof fetch
-    : fetch;
+  // A panel without its own domain always serves a self-signed certificate, so
+  // logging in from a second machine needs the same trust as bootstrap had.
+  insecureTls ||= usesSelfSignedTls(panelUrl);
+  const panelFetch = panelFetcher(insecureTls);
   if (insecureTls) console.log(`${DIM}Using the generated panel's self-signed TLS certificate.${RESET}`);
 
   // Request device code

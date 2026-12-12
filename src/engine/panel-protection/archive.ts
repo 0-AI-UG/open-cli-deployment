@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { closeSync, openSync, readSync } from "node:fs";
-import { gzipSync, gunzipSync } from "node:zlib";
+import { gzipSync, gunzipSync, createGzip } from "node:zlib";
+import { createReadStream } from "node:fs";
+import { Readable, Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 const MAGIC = Buffer.from("OCD-BACKUP-1\n");
 export const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
@@ -27,45 +29,40 @@ export function encryptArchive(archive: PanelArchive, key: string): Buffer {
   const compressed = gzipSync(JSON.stringify(archive));
   return Buffer.concat([MAGIC, iv, cipher.update(compressed), cipher.final(), cipher.getAuthTag()]);
 }
-export type ArchiveMetadata = Omit<PanelArchive, "database" | "databaseSha256">;
-// A multiple of 3 so each chunk's base64 concatenates into the base64 of the whole file.
-const STREAM_CHUNK_BYTES = 3 * 1024 * 1024;
 
-/**
- * Builds the same archive as encryptArchive without holding the database in memory: the file is read,
- * base64-encoded, gzipped and encrypted chunk by chunk, so only the encrypted output stays resident.
- * Consecutive gzip members decompress as one stream, which keeps decryptArchive unchanged.
- */
-export function encryptArchiveFromFile(metadata: ArchiveMetadata, databasePath: string, key: string): { archive: Buffer; databaseSha256: string } {
+/** Preserve the archive format without materializing the database, its base64
+ * string and a second JSON copy together on a small production panel. */
+export async function encryptSnapshotArchive(snapshotPath: string, archive: Omit<PanelArchive, "database" | "databaseSha256">, key: string): Promise<Buffer> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(snapshotPath)) hash.update(chunk);
+  const metadata = { ...archive, databaseSha256: hash.digest("hex") };
+  async function* json() {
+    yield JSON.stringify(metadata).slice(0, -1) + ',"database":"';
+    let remainder = Buffer.alloc(0);
+    for await (const chunk of createReadStream(snapshotPath)) {
+      const bytes = remainder.length ? Buffer.concat([remainder, chunk]) : chunk as Buffer;
+      const end = bytes.length - bytes.length % 3;
+      if (end) yield bytes.subarray(0, end).toString("base64");
+      remainder = Buffer.from(bytes.subarray(end));
+    }
+    if (remainder.length) yield remainder.toString("base64");
+    yield '"}';
+  }
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", keyBytes(key), iv);
   cipher.setAAD(MAGIC);
-  const output: Buffer[] = [MAGIC, iv];
-  const write = (text: string) => { output.push(cipher.update(gzipSync(text))); };
-  write(`{"version":${JSON.stringify(metadata.version)},"createdAt":${JSON.stringify(metadata.createdAt)},"image":${JSON.stringify(metadata.image)},`
-    + `"schemaVersion":${JSON.stringify(metadata.schemaVersion)},"jwtSecret":${JSON.stringify(metadata.jwtSecret)},"database":"`);
-  const hash = createHash("sha256");
-  const chunk = Buffer.allocUnsafe(STREAM_CHUNK_BYTES);
-  const fd = openSync(databasePath, "r");
-  try {
-    while (true) {
-      let filled = 0;
-      while (filled < chunk.length) {
-        const read = readSync(fd, chunk, filled, chunk.length - filled, null);
-        if (read === 0) break;
-        filled += read;
-      }
-      if (filled === 0) break;
-      const part = chunk.subarray(0, filled);
-      hash.update(part);
-      write(part.toString("base64"));
-      if (filled < chunk.length) break;
-    }
-  } finally { closeSync(fd); }
-  const databaseSha256 = hash.digest("hex");
-  write(`","databaseSha256":"${databaseSha256}","ssh":${JSON.stringify(metadata.ssh)}}`);
-  output.push(cipher.final(), cipher.getAuthTag());
-  return { archive: Buffer.concat(output), databaseSha256 };
+  const chunks: Buffer[] = [MAGIC, iv];
+  let size = MAGIC.length + iv.length + 16;
+  await pipeline(Readable.from(json()), createGzip(), cipher, new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      size += chunk.length;
+      if (size > MAX_ARCHIVE_BYTES) return done(new Error("Backup exceeds maximum archive size"));
+      chunks.push(Buffer.from(chunk));
+      done();
+    },
+  }));
+  chunks.push(cipher.getAuthTag());
+  return Buffer.concat(chunks);
 }
 export function decryptArchive(bytes: Buffer, key: string): PanelArchive {
   if (bytes.length > MAX_ARCHIVE_BYTES || !bytes.subarray(0, MAGIC.length).equals(MAGIC) || bytes.length < MAGIC.length + 28) {

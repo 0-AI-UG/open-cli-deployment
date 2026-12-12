@@ -10,22 +10,27 @@ export function manifestHash(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-function repositoryRoot(path: string): string {
+export function findRepositoryRoot(path: string): string | null {
   const result = Bun.spawnSync(["git", "-C", dirname(resolve(path)), "rev-parse", "--show-toplevel"], {
     stdout: "pipe",
     stderr: "pipe",
   });
   const root = result.stdout.toString().trim();
-  if (result.exitCode !== 0 || !root) {
-    throw new Error("OCD build manifests must be inside a Git checkout");
-  }
+  return result.exitCode === 0 && root ? root : null;
+}
+
+function repositoryRoot(path: string): string {
+  const root = findRepositoryRoot(path);
+  if (!root) throw new Error("OCD build manifests must be inside a Git checkout");
   return root;
 }
 
-/** Resolve a local manifest relative to the repository checkout root. */
+/** Resolve a local manifest relative to the repository checkout root. Prebuilt
+ * image manifests need no checkout, so outside one the manifest's own directory
+ * is the root; builds still fail in localGitCommit(). */
 export function manifestRepoLocation(path: string): { path: string; dir: string; fullPath: string; repoRoot: string } {
   const fullPath = resolve(path);
-  const repoRoot = repositoryRoot(fullPath);
+  const repoRoot = findRepositoryRoot(fullPath) ?? dirname(fullPath);
   const repoPath = relative(repoRoot, fullPath).replaceAll("\\", "/");
   const dir = relative(repoRoot, dirname(fullPath)).replaceAll("\\", "/");
   if (repoPath.startsWith("../")) throw new Error("Manifest is outside its Git checkout");

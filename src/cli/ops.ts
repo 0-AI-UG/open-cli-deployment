@@ -155,9 +155,14 @@ export function summarizeOperationError(message: string, maxLines = 8, maxChars 
   return summary || message;
 }
 
+/** SQLite timestamps are UTC but carry no zone, which Date.parse reads as local. */
+function parseTimestamp(value: string): number {
+  return Date.parse(/^\d{4}-\d{2}-\d{2} [\d:.]+$/.test(value) ? `${value.replace(" ", "T")}Z` : value);
+}
+
 function elapsedLabel(startedAt: string | null | undefined, now = Date.now()): string {
   if (!startedAt) return "elapsed unknown";
-  const elapsed = Math.max(0, now - Date.parse(startedAt));
+  const elapsed = Math.max(0, now - parseTimestamp(startedAt));
   if (!Number.isFinite(elapsed)) return "elapsed unknown";
   const seconds = Math.floor(elapsed / 1000);
   if (seconds < 60) return `${seconds}s elapsed`;
@@ -195,7 +200,7 @@ export async function followOp(
   const printed = new Set<string>();
   const printedChildren = new Map<number, string>();
   const retry = newFollowRetryState();
-  let lastHeartbeatAt = 0;
+  let lastHeartbeatAt = Date.now();
   while (true) {
     let poll: OperationEventPoll;
     try {
@@ -218,10 +223,7 @@ export async function followOp(
           // long-poll/event stream. Print state transitions it reveals without
           // repeating the same seq/status pair after reconnects.
           for (const event of fallback.steps) {
-            const key = `${event.seq}:${event.status}:${event.phase}`;
-            if (printed.has(key)) continue;
-            printed.add(key);
-            if (!opts.quiet) printFollowEvent(event);
+            if (isNewFollowEvent(event, printed) && !opts.quiet) printFollowEvent(event);
             lastSeq = Math.max(lastSeq, event.seq);
           }
           if (!opts.quiet) printChildProgress(fallback.children, printedChildren);
@@ -249,11 +251,7 @@ export async function followOp(
     }
 
     for (const event of poll.steps) {
-      const key = `${event.seq}:${event.status}:${event.phase}`;
-      if (!printed.has(key)) {
-        printed.add(key);
-        if (!opts.quiet) printFollowEvent(event);
-      }
+      if (isNewFollowEvent(event, printed) && !opts.quiet) printFollowEvent(event);
       lastSeq = event.seq;
     }
     if (!opts.quiet) printChildProgress(poll.children, printedChildren);
@@ -284,6 +282,21 @@ function printChildProgress(
   }
 }
 
+/** Whether an event adds something to what is on screen. A step that was shown
+ * starting is not repeated when it merely succeeds; the server re-sends every
+ * step once the operation ends. Failures and new detail always show. */
+export function isNewFollowEvent(
+  event: OperationEventPoll["steps"][number],
+  printed: Set<string>,
+): boolean {
+  const step = `${event.seq}:${event.phase}`;
+  const key = `${step}:${event.status}`;
+  if (printed.has(key)) return false;
+  const repeatsStart = event.status === "ok" && !event.detail && printed.has(step);
+  printed.add(key).add(step);
+  return !repeatsStart;
+}
+
 function printFollowEvent(event: OperationEventPoll["steps"][number]): void {
   if (event.phase === "compensate") {
     const step = `compensate ${event.step}`.padEnd(22);
@@ -292,10 +305,8 @@ function printFollowEvent(event: OperationEventPoll["steps"][number]): void {
     const step = event.step.padEnd(22);
     if (event.status === "failed") {
       console.log(`  ${RED}${step}${RESET} ${event.detail}`);
-    } else if (event.status === "ok" || event.status === "skipped") {
-      console.log(`  ${GREEN}${step}${RESET} ${event.status === "skipped" ? "(skipped) " : ""}${event.detail}`);
     } else {
-      console.log(`  ${CYAN}${step}${RESET} ${event.detail || "…"}`);
+      console.log(`  ${CYAN}${step}${RESET} ${event.status === "skipped" ? "(skipped) " : ""}${event.detail}`);
     }
   }
 }

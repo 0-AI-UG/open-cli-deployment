@@ -1,13 +1,13 @@
 import { mkdtempSync, readdirSync, readFileSync, lstatSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Database } from "bun:sqlite";
 import db, { getPanel, getSettings, saveSetting } from "../../shared/db.ts";
 import { SSH_DIR } from "../../shared/paths.ts";
 import { getJwtSecret, secretStore } from "../../shared/secret-store.ts";
 import { CURRENT_SCHEMA_VERSION } from "../../shared/db/current-schema.ts";
 import { getS3Credentials, putObject, getObject, deleteObject } from "../object-storage/s3.ts";
-import { encryptArchiveFromFile, sha256, MAX_ARCHIVE_BYTES } from "./archive.ts";
+import { sha256, MAX_ARCHIVE_BYTES } from "./archive.ts";
+import { encryptSnapshot } from "./archive-background.ts";
 
 const TEMP_PREFIX = "ocd-panel-backup-";
 const STALE_TEMP_MS = 30 * 60_000;
@@ -56,16 +56,8 @@ export async function performBackup(row: BackupRow): Promise<void> {
   try {
     const snapshotPath = path.join(dir, "deploy.db");
     const pages = db.query("SELECT (SELECT page_count FROM pragma_page_count()) - (SELECT freelist_count FROM pragma_freelist_count()) AS used, (SELECT page_size FROM pragma_page_size()) AS size").get() as { used: number; size: number };
-    // Refuse before VACUUM INTO, so an oversized database never costs a snapshot copy.
+    // Refuse before the worker's VACUUM INTO, so an oversized database never costs a snapshot copy.
     if (pages.used * pages.size > MAX_ARCHIVE_BYTES / 2) throw new BackupTooLargeError(pages.used * pages.size);
-    db.run(`VACUUM INTO '${snapshotPath.replace(/'/g, "''")}'`);
-    const snapshot = new Database(snapshotPath, { readonly: true });
-    try {
-      const check = snapshot.query("PRAGMA integrity_check").get() as { integrity_check: string };
-      if (check.integrity_check !== "ok") throw new Error("Panel database integrity check failed");
-    } finally { snapshot.close(); }
-    const databaseBytes = statSync(snapshotPath).size;
-    if (databaseBytes > MAX_ARCHIVE_BYTES / 2) throw new BackupTooLargeError(databaseBytes);
     const ssh: Record<string, string> = {};
     let names: string[] = [];
     try { names = readdirSync(SSH_DIR); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -74,7 +66,7 @@ export async function performBackup(row: BackupRow): Promise<void> {
       if (!lstatSync(file).isFile()) throw new Error("SSH directory must contain regular files only");
       ssh[name] = readFileSync(file).toString("base64");
     }
-    const { archive: encrypted } = encryptArchiveFromFile({ version: 1, createdAt: new Date().toISOString(), image: getPanel()?.image_ref || "", schemaVersion: CURRENT_SCHEMA_VERSION, jwtSecret: getJwtSecret(), ssh }, snapshotPath, key);
+    const encrypted = await encryptSnapshot({ snapshotPath, databasePath: db.filename, key, archive: { version: 1, createdAt: new Date().toISOString(), image: getPanel()?.image_ref || "", schemaVersion: CURRENT_SCHEMA_VERSION, jwtSecret: getJwtSecret(), ssh } });
     if (encrypted.length > MAX_ARCHIVE_BYTES) throw new Error("Backup exceeds maximum archive size");
     await putObject(row.bucket, row.object_key, encrypted, credentials);
     // Verify the uploaded bytes before declaring success or deleting an old backup.

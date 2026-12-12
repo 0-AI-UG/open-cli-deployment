@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { validateManifestFile } from "./manifest.ts";
+import { validateDeployManifest } from "../../shared/manifest-validate.ts";
 
 let dir = "";
 afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = ""; });
@@ -40,4 +41,10 @@ describe("manifest validate", () => {
     expect(() => validateManifestFile(stack)).toThrow(/Stack app worker.*typo: unknown key/s);
     expect(validateManifestFile(stack, { allowUnknown: true })).toEqual({ kind: "stack", childCount: 2 });
   });
+});
+
+test("the README example is a valid manifest", () => {
+  const readme = readFileSync(join(import.meta.dir, "../../../README.md"), "utf8");
+  const example = readme.match(/```json\n([\s\S]*?)```/)?.[1];
+  expect(() => validateDeployManifest(JSON.parse(example!), "README.md")).not.toThrow();
 });

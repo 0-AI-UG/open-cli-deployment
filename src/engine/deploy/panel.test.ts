@@ -5,7 +5,29 @@ import path from "path";
 process.env.OCD_DATA_DIR = mkdtempSync(path.join(tmpdir(), "ocd-panel-test-"));
 
 import { describe, test, expect } from "bun:test";
-import { buildPanelReleaseScript } from "./panel.ts";
+import { buildPanelReleaseScript, waitForDns } from "./panel.ts";
+
+describe("waitForDns", () => {
+  const run = async (check: () => Promise<boolean>) => {
+    const progress: string[] = [];
+    let slept = 0;
+    const ready = await waitForDns("panel.example.com", "203.0.113.10", (_step, detail) => progress.push(detail), {
+      check, sleep: async (ms) => { slept += ms; },
+    });
+    return { ready, slept, progress };
+  };
+
+  test("continues as soon as the record is live", async () => {
+    let calls = 0;
+    const result = await run(async () => ++calls === 3);
+    expect(result).toMatchObject({ ready: true, slept: 20_000 });
+    expect(result.progress[0]).toContain("create an A record  panel.example.com → 203.0.113.10");
+  });
+
+  test("gives up after 15 minutes instead of failing the bootstrap", async () => {
+    expect(await run(async () => false)).toMatchObject({ ready: false, slept: 15 * 60_000 });
+  });
+});
 
 describe("buildPanelReleaseScript", () => {
   const base = {

@@ -88,6 +88,37 @@ function parse(config: string): any {
   return JSON.parse(config);
 }
 
+test("blocks only the listed client addresses on the selected app's HTTP and HTTPS routes", () => {
+  const server = makeServer();
+  const app = makeApp({ server });
+  const neighbor = makeApp({ server });
+  const ip = db.normalizeBlockedIp("2001:0DB8:0::1")!;
+  expect(ip).toBe("2001:db8::1");
+  expect(db.normalizeBlockedIp("198.51.100.10/24")).toBe("198.51.100.0/24");
+  expect(db.normalizeBlockedIp("2001:0DB8:1::1/32")).toBe("2001:db8::/32");
+  expect(db.normalizeBlockedIp("198.51.100.10/33")).toBeNull();
+  expect(db.normalizeBlockedIp("198.51.100.10`) || Host(`example.org")).toBeNull();
+  db.setAppIpBlocks(app.id, [ip, "198.51.100.0/24", "198.51.100.0/24"], true);
+
+  const state = stateFor(app.name, neighbor.name);
+  const panel = parse(renderDynamicConfig(state, { isPanel: true })).http;
+  const http = panel.routers[`blocked-${app.name}-http`];
+  const https = panel.routers[`blocked-${app.name}-https`];
+  expect(http.rule).toBe(`Host(\`${app.domain}\`) && (ClientIP(\`198.51.100.0/24\`) || ClientIP(\`2001:db8::1\`))`);
+  expect(http.entryPoints).toEqual(["web"]);
+  expect(https.entryPoints).toEqual(["websecure"]);
+  expect(https.tls).toEqual({});
+  expect(http.service).toBe("noop@internal");
+  expect(panel.middlewares[http.middlewares[0]].ipAllowList.sourceRange).toEqual(["::/128"]);
+  expect(panel.routers[`blocked-${neighbor.name}-https`]).toBeUndefined();
+  expect(panel.routers[`pub-${app.name}`].rule).toBe(`Host(\`${app.domain}\`)`);
+  expect(parse(renderDynamicConfig(state, { isPanel: false }))).toEqual({});
+
+  db.setAppIpBlocks(app.id, [ip, "198.51.100.0/24"], false);
+  const after = parse(renderDynamicConfig(stateFor(app.name), { isPanel: true }));
+  expect(after.http.routers[`blocked-${app.name}-https`]).toBeUndefined();
+});
+
 describe("traefikStaticConfig", () => {
   test("entrypoints: web/websecure only; the int20000-20199 internal block is gone (VIP proxy owns internal traffic)", () => {
     const cfg = parse(traefikStaticConfig());

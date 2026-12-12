@@ -64,6 +64,32 @@ For source builds, `build` contains:
 Paths must not be absolute, contain `..`, or use backslashes. Credentials never
 belong in this object.
 
+## Native build checks
+
+A build can declare checks that execute on the OCD build server without
+GitHub Actions:
+
+    "checks": {
+      "command": ["bash", "tooling/ci/ocd-check.sh"],
+      "timeout_seconds": 3600
+    }
+
+Checks run at the exact requested commit before registry login, image builds,
+or publication, including when unchanged image inputs can be reused. Identical
+commands/timeouts shared by stack members execute once. A failure or timeout
+fails the operation and prevents its rollout. The default timeout is 1800
+seconds; the allowed range is 1–7200 seconds.
+
+OCD prepares complete Git history, uses the existing build-host lock, streams
+output into operation logs, and passes OCD_BUILD_COMMIT and
+OCD_BUILD_OPERATION_ID. Commands are argv arrays, not shell snippets.
+Credentials never belong in these arguments. The command runs as the build user and can control Docker on the host.\nEnable it only for mutually trusted repositories, never untrusted forks.
+
+Check scripts must clean up their resources. Label temporary Docker containers
+and networks io.ocd.operation=$OCD_BUILD_OPERATION_ID so OCD also removes them
+after cancellation or timeout. Do not label production resources.
+iOS checks still require a separate Mac with Xcode.
+
 ## Other top-level fields
 
 `$schema`, `$llm`, `name`, `description`, `icon`, `build`, `image`,

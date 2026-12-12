@@ -47,6 +47,7 @@ export type DesiredApp = {
   isPublic: boolean;
   /** Public-router rate limit in req/s; 0 = off. */
   rateLimitRps: number;
+  blockedIps?: string[];
   /** Active HTTP health-check path (HTTP apps only); "" = off. */
   healthCheckPath: string;
   /** Response compression on the public router. */
@@ -110,6 +111,7 @@ export function collectDesiredState(): DesiredState {
       httpProbe: !!app.health_check,
       isPublic: !!app.public,
       rateLimitRps: app.rate_limit_rps || 0,
+      blockedIps: db.getAppIpBlocks(app.id),
       healthCheckPath: app.health_check_path || "",
       compress: !!app.compress,
       upstreams: buildUpstreams(app.id),
@@ -204,6 +206,20 @@ export function renderDynamicConfig(
       service: svcName,
       tls: publicTls(app.domain),
     };
+    if (app.blockedIps?.length) {
+      const match = app.blockedIps.map((ip) => `ClientIP(\`${ip}\`)`).join(" || ");
+      const deny = {
+        rule: `Host(\`${app.domain}\`) && (${match})`,
+        priority: 10_000,
+        middlewares: ["manual-ip-block"],
+        service: "noop@internal",
+      };
+      httpRouters[`blocked-${app.name}-http`] = { ...deny, entryPoints: ["web"] };
+      httpRouters[`blocked-${app.name}-https`] = { ...deny, entryPoints: ["websecure"], tls: {} };
+      // Only blocked clients reach these routers. The unspecified address makes
+      // the middleware return 403 without forwarding the request.
+      httpMiddlewares["manual-ip-block"] = { ipAllowList: { sourceRange: ["::/128"] } };
+    }
     needRetry = true;
     needSecHeaders = true;
   }

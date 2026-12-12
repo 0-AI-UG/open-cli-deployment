@@ -1,3 +1,4 @@
+import { initializeCiSchema } from "./db/ci-schema.ts";
 import { initializeNtfySchema } from "./db/ntfy-schema.ts";
 import { initializeIncidentHistorySchema } from "./db/incident-history-schema.ts";
 import type { Database } from "bun:sqlite";
@@ -2915,6 +2916,22 @@ export const migrations: Migration[] = [
       if (!columns.has("public_ports_json")) {
         db.run("ALTER TABLE apps ADD COLUMN public_ports_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(public_ports_json))");
       }
+    },
+  },
+  {
+    version: 129,
+    description: "Dedicated GitHub CI runners and deployment check policies",
+    up(db) { initializeCiSchema(db); },
+  },
+  {
+    version: 130,
+    description: "Store per-app ingress IP blocks",
+    up(db) {
+      db.run(`CREATE TABLE IF NOT EXISTS app_ip_blocks (
+        app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+        ip TEXT NOT NULL,
+        PRIMARY KEY (app_id, ip)
+      )`);
     },
   },
 ];

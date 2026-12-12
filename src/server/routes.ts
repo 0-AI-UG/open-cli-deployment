@@ -1,3 +1,5 @@
+import type { Server } from "bun";
+import { handleCiConnection, handleCiRunners, handleCiRunnerAction, handleCiCheckPolicy } from "./routes/ci.ts";
 import { handleDeployBuildSource } from "./routes/build-workers.ts";
 import { handleNtfySettings, handleUserNtfy, handleNtfyCredentials, handleNtfyTest, handleCreateNtfyApp } from "./routes/ntfy.ts";
 import { handleListIncidents, handleGetIncident, handleResolveIncident } from "./routes/incidents.ts";
@@ -92,6 +94,7 @@ import {
 import { VERSION } from "../shared/version.ts";
 import { handleGcExecute, handleGcInventory } from "./routes/gc.ts";
 import { handleGetAppStorage } from "./routes/app-storage.ts";
+import { handleAppIpBlocks } from "./routes/app-ip-blocks.ts";
 import {
   handleGetBuildWorkers,
   handleInstallBuildWorker,
@@ -241,6 +244,22 @@ export const apiRoutes = {
   "/api/servers/refresh": { POST: (req: Request) => handleRefreshServers(req) },
   "/api/readiness": { GET: (req: Request) => handleGetReadiness(req) },
   "/api/servers/:id": { DELETE: (req: Request) => handleDeleteServer(req, serverIdFrom(req)) },
+  "/api/ci/connection": {
+    GET: (req: Request) => handleCiConnection(req),
+    PUT: (req: Request) => handleCiConnection(req),
+  },
+  "/api/ci/runners": {
+    GET: (req: Request) => handleCiRunners(req),
+    POST: (req: Request) => handleCiRunners(req),
+  },
+  "/api/ci/runners/:id": {
+    POST: (req: Request) => handleCiRunnerAction(req, Number(new URL(req.url).pathname.split("/").pop())),
+    DELETE: (req: Request) => handleCiRunnerAction(req, Number(new URL(req.url).pathname.split("/").pop())),
+  },
+  "/api/build-sources/:id/ci": {
+    GET: (req: Request) => handleCiCheckPolicy(req, buildSourceIdFrom(req)),
+    PUT: (req: Request) => handleCiCheckPolicy(req, buildSourceIdFrom(req)),
+  },
   "/api/runners": {
     GET: (req: Request) => handleGetBuildWorkers(req),
     POST: (req: Request) => handleInstallBuildWorker(req),
@@ -249,9 +268,11 @@ export const apiRoutes = {
   "/api/build-sources/:id/deploy": { POST: (req: Request) => handleDeployBuildSource(req, buildSourceIdFrom(req)) },
   "/api/build-sources": { GET: (req: Request) => handleGetBuildSources(req) },
   "/api/build-sources/:id/webhook-secret": { POST: (req: Request) => handleRotateBuildSourceWebhook(req, buildSourceIdFrom(req)) },
+  // Inventory inspects every image over SSH and writes nothing until it finishes; on large
+  // Docker 29 hosts that takes over a minute, beyond Bun's default 10 s idle timeout.
   "/api/gc": {
-    GET: (req: Request) => handleGcInventory(req),
-    POST: (req: Request) => handleGcExecute(req),
+    GET: (req: Request, server: Server<unknown>) => { server.timeout(req, 0); return handleGcInventory(req); },
+    POST: (req: Request, server: Server<unknown>) => { server.timeout(req, 0); return handleGcExecute(req); },
   },
 
   // --- Apps ---
@@ -273,6 +294,10 @@ export const apiRoutes = {
   "/api/apps/:appId/deploy-log": { GET: (req: Request) => handleGetDeployLog(req, appIdFrom(req)) },
   "/api/apps/:appId/deployments": { GET: (req: Request) => handleGetDeployments(req, appIdFrom(req)) },
   "/api/apps/:appId/storage": { GET: (req: Request) => handleGetAppStorage(req, appIdFrom(req)) },
+  "/api/apps/:appId/ip-blocks": {
+    GET: (req: Request) => handleAppIpBlocks(req, appIdFrom(req)),
+    POST: (req: Request) => handleAppIpBlocks(req, appIdFrom(req)),
+  },
 
   // Scaling
   "/api/apps/:appId/replicas": { GET: (req: Request) => handleGetReplicas(req, appIdFrom(req)) },
@@ -436,7 +461,9 @@ export const apiRoutes = {
     const id = parseInt(new URL(req.url).pathname.split("/")[3], 10);
     return handleGetOperation(req, id);
   }},
-  "/api/operations/:id/events": { GET: (req: Request) => {
+  // Long poll: waits up to 25 s for the next step, beyond Bun's default 10 s idle timeout.
+  "/api/operations/:id/events": { GET: (req: Request, server: Server<unknown>) => {
+    server.timeout(req, 30);
     const id = parseInt(new URL(req.url).pathname.split("/")[3], 10);
     return handleOperationEvents(req, id);
   }},
@@ -468,11 +495,12 @@ export const apiRoutes = {
 // verifies it, while permitting login and recovery itself.
 for (const [route, handlers] of Object.entries(apiRoutes)) {
   if (route.startsWith("/api/auth/") || route.startsWith("/api/webauthn/") || route.startsWith("/api/protection")) continue;
-  const methods = handlers as Record<string, (request: Request) => Response | Promise<Response>>;
+  const methods = handlers as Record<string, (request: Request, ...rest: unknown[]) => Response | Promise<Response>>;
   for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
     const handler = methods[method];
-    if (handler) methods[method] = request => recoveryPending()
+    // Forward Bun's server argument too; handlers such as gc use it to lift the idle timeout.
+    if (handler) methods[method] = (request, ...rest) => recoveryPending()
       ? Response.json({ error: "Panel recovery is paused. Open Settings → Panel to verify and resume." }, { status: 409 })
-      : handler(request);
+      : handler(request, ...rest);
   }
 }
