@@ -32,6 +32,8 @@ test("a large database snapshot does not require database-sized JSON copies in m
     const before = process.resourceUsage().maxRSS;
     const encrypted = await encryptSnapshot({ snapshotPath, key: generateRecoveryKey(), archive: { version: 1, createdAt: new Date().toISOString(), image: "test", schemaVersion: 1, jwtSecret: "test", ssh: {} } });
     expect(encrypted.length).toBeGreaterThan(0);
-    expect((process.resourceUsage().maxRSS - before) * 1024).toBeLessThan(128 * 1024 * 1024);
+    // maxRSS is reported in bytes on macOS and in kilobytes on Linux.
+    const unit = process.platform === "darwin" ? 1 : 1024;
+    expect((process.resourceUsage().maxRSS - before) * unit).toBeLessThan(128 * 1024 * 1024);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 30_000);

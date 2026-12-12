@@ -1,13 +1,7 @@
 import { ApiError, post } from "./api.ts";
+import { openBrowser } from "./browser.ts";
 import { requireConfig } from "./config.ts";
 import { BOLD, GREEN, RED, RESET } from "./format.ts";
-
-function openBrowser(url: string): void {
-  const cmd = process.platform === "win32" ? "start"
-    : process.platform === "darwin" ? "open"
-    : "xdg-open";
-  Bun.spawn([cmd, url], { stdout: "ignore", stderr: "ignore" });
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

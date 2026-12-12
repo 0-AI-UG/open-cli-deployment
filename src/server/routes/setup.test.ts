@@ -39,6 +39,12 @@ describe("provider-neutral initial setup", () => {
     expect(db.getUsers()).toHaveLength(1);
   });
 
+  test("a blank suffix keeps the one configured during bootstrap", async () => {
+    db.saveSetting("default_domain_suffix", "apps.example.com");
+    await handleSetupComplete(jsonReq({ username: "owner", password: "correct-horse", default_domain_suffix: "" }));
+    expect(db.getSettings().default_domain_suffix).toBe("apps.example.com");
+  });
+
   test("reports authentication ready only after the first user registers a passkey", async () => {
     await handleSetupComplete(jsonReq({ username: "owner", password: "correct-horse" }));
     const user = db.getUserByUsername("owner")!;

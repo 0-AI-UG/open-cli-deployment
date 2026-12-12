@@ -94,6 +94,7 @@ import {
 import { VERSION } from "../shared/version.ts";
 import { handleGcExecute, handleGcInventory } from "./routes/gc.ts";
 import { handleGetAppStorage } from "./routes/app-storage.ts";
+import { handleAppIpBlocks } from "./routes/app-ip-blocks.ts";
 import {
   handleGetBuildWorkers,
   handleInstallBuildWorker,
@@ -293,6 +294,10 @@ export const apiRoutes = {
   "/api/apps/:appId/deploy-log": { GET: (req: Request) => handleGetDeployLog(req, appIdFrom(req)) },
   "/api/apps/:appId/deployments": { GET: (req: Request) => handleGetDeployments(req, appIdFrom(req)) },
   "/api/apps/:appId/storage": { GET: (req: Request) => handleGetAppStorage(req, appIdFrom(req)) },
+  "/api/apps/:appId/ip-blocks": {
+    GET: (req: Request) => handleAppIpBlocks(req, appIdFrom(req)),
+    POST: (req: Request) => handleAppIpBlocks(req, appIdFrom(req)),
+  },
 
   // Scaling
   "/api/apps/:appId/replicas": { GET: (req: Request) => handleGetReplicas(req, appIdFrom(req)) },
@@ -456,7 +461,9 @@ export const apiRoutes = {
     const id = parseInt(new URL(req.url).pathname.split("/")[3], 10);
     return handleGetOperation(req, id);
   }},
-  "/api/operations/:id/events": { GET: (req: Request) => {
+  // Long poll: waits up to 25 s for the next step, beyond Bun's default 10 s idle timeout.
+  "/api/operations/:id/events": { GET: (req: Request, server: Server<unknown>) => {
+    server.timeout(req, 30);
     const id = parseInt(new URL(req.url).pathname.split("/")[3], 10);
     return handleOperationEvents(req, id);
   }},

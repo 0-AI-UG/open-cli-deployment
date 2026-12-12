@@ -6,6 +6,7 @@ import {
   resetFollowRetryState,
   summarizeOperationError,
   formatOperationHeartbeat,
+  isNewFollowEvent,
 } from "./ops.ts";
 
 describe("operation follow fallback", () => {
@@ -72,4 +73,22 @@ describe("operation follow fallback", () => {
     expect(line).toContain("5s since update");
     expect(line).toContain("uploaded 200/500 MiB");
   });
+});
+
+test("a successful step is shown once, while failures and details still show", () => {
+  const printed = new Set<string>();
+  const event = (seq: number, status: "started" | "ok" | "failed", detail = "") =>
+    isNewFollowEvent({ seq, step: "pull", phase: "forward", status, detail }, printed);
+  expect(event(1, "started")).toBe(true);
+  expect(event(1, "ok")).toBe(false);
+  expect(event(2, "ok")).toBe(true);
+  expect(event(3, "started")).toBe(true);
+  expect(event(3, "failed", "no space left")).toBe(true);
+  expect(event(4, "started")).toBe(true);
+  expect(event(4, "ok", "adopted existing side effect (probe)")).toBe(true);
+});
+
+test("elapsed time reads zoneless database timestamps as UTC", () => {
+  const poll = { status: "running", last_step: "pull", error: null, steps: [], started_at: "2026-01-01 12:00:00" } as const;
+  expect(formatOperationHeartbeat({ ...poll, steps: [] }, Date.parse("2026-01-01T12:00:42Z"))).toContain("42s elapsed");
 });

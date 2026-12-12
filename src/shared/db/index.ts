@@ -1,4 +1,5 @@
 export { createDatabase, default } from "./connection.ts";
+export { getAppIpBlocks, normalizeBlockedIp, setAppIpBlocks } from "./app-ip-blocks.ts";
 export type { ServerRow, ServerMetricSampleRow } from "./servers.ts";
 export {
   getServers,

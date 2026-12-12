@@ -1,4 +1,4 @@
-import { requireConfig, type CLIConfig } from "./config.ts";
+import { panelFetcher, requireConfig, type CLIConfig } from "./config.ts";
 import { VERSION } from "./version.ts";
 import { DIM, RESET, YELLOW } from "./format.ts";
 import { expectArray, expectRecord } from "./response.ts";
@@ -212,12 +212,7 @@ export async function apiRequest<T>(
   options: ApiRequestOptions = {},
 ): Promise<T> {
   const config = options.config ?? requireConfig();
-  const fetcher = options.fetcher ?? (config.insecure_tls
-    ? ((input: string | URL | Request, init?: RequestInit) => fetch(input, {
-        ...init,
-        tls: { rejectUnauthorized: false },
-      } as RequestInit)) as typeof fetch
-    : fetch);
+  const fetcher = options.fetcher ?? panelFetcher(config.insecure_tls ?? false);
   const sleep = options.sleep ?? Bun.sleep;
   const getTimeoutMs = options.getTimeoutMs ?? PANEL_GET_TIMEOUT_MS;
   const url = `${config.panel_url}${path}`;

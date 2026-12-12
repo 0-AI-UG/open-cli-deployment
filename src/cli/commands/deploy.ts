@@ -60,6 +60,24 @@ async function parseFlags(args: string[]): Promise<{
   };
 }
 
+/** Builds need the exact commit. For prebuilt images it is provenance only, so a
+ * manifest outside Git (or in a repository without commits) is fine. */
+function sourceRevision(manifestPath: string, required: boolean): string | undefined {
+  try {
+    return localGitCommit(manifestPath);
+  } catch (error) {
+    if (required) throw error;
+    return undefined;
+  }
+}
+
+/** Public address of a freshly deployed app, if it has one. */
+async function publicUrl(appName: string): Promise<string | null> {
+  const apps = await get<Array<{ name: string; domain?: string; public?: boolean | number }>>("/api/apps").catch(() => []);
+  const app = apps.find((candidate) => candidate.name === appName);
+  return app?.public && app.domain ? `https://${app.domain}` : null;
+}
+
 export async function deploy(args: string[]): Promise<void> {
   if (args[0] === "stack") {
     const { stackUp } = await import("./stack.ts");
@@ -102,9 +120,9 @@ ${BOLD}Options:${RESET}
 
   const location = manifestRepoLocation(manifestPath);
   const manifest = readManifest(location.fullPath, { allowUnknown });
-  const sourceCommit = commit ?? localGitCommit(location.fullPath);
+  const sourceCommit = commit ?? sourceRevision(location.fullPath, !!manifest.build);
   if (manifest.build) {
-    console.log(`${DIM}Build:${RESET}    ${manifest.build.repository}#${sourceCommit.slice(0, 12)}`);
+    console.log(`${DIM}Build:${RESET}    ${manifest.build.repository}#${sourceCommit!.slice(0, 12)}`);
   }
   console.log(`${DIM}Image:${RESET}    ${manifest.image ?? manifest.build?.image_repository}`);
   console.log(`${DIM}Manifest:${RESET} ${location.path} ${BOLD}(${manifest.name})${RESET}`);
@@ -234,7 +252,8 @@ ${BOLD}Options:${RESET}
 
   const result = await followOp(op_id);
   if (result.ok) {
-    console.log(`\n${GREEN}Deploy complete!${RESET}`);
+    const url = await publicUrl(body.app_name);
+    console.log(`\n${GREEN}Deploy complete!${RESET}${url ? ` ${BOLD}${url}${RESET}` : ""}`);
   } else {
     console.error(`\n${RED}Deploy failed: ${result.error || "unknown error"}${RESET}`);
     process.exit(1);
