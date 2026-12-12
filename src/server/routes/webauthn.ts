@@ -5,7 +5,7 @@ import {
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import type {
-  AuthenticatorTransportFuture,
+  AuthenticatorTransport,
   RegistrationResponseJSON,
   AuthenticationResponseJSON,
 } from "@simplewebauthn/server";
@@ -69,9 +69,9 @@ function recordFailure(request: Request): void {
   recordFailureKeys(rateLimitKeys(request));
 }
 
-function credentialTransports(c: db.WebAuthnCredential): AuthenticatorTransportFuture[] {
+function credentialTransports(c: db.WebAuthnCredential): AuthenticatorTransport[] {
   try {
-    return JSON.parse(c.transports) as AuthenticatorTransportFuture[];
+    return JSON.parse(c.transports) as AuthenticatorTransport[];
   } catch {
     return [];
   }
