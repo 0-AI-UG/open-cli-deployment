@@ -1,10 +1,10 @@
-import { useTempDataDir, makeFakeComputeProvider, randomSuffix } from "../shared/test-helpers.ts";
+import { useTempDataDir, makeFakeHetzner, randomSuffix } from "../shared/test-helpers.ts";
 useTempDataDir();
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-const compute = makeFakeComputeProvider();
-mock.module("../shared/hetzner/index.ts", () => ({ hetzner: compute }));
+const compute = makeFakeHetzner();
+mock.module("./hetzner/index.ts", () => ({ hetzner: compute }));
 
 import sql, * as db from "../shared/db.ts";
 import { sweepExpiredProvisionalVolumes } from "./provisional-volume-sweep.ts";

@@ -38,7 +38,7 @@ import {
   handleGetDeployments,
   handleGetApp,
 } from "./routes/apps.ts";
-import { handleDeleteServer, handleRefreshServers } from "./routes/servers.ts";
+import { handleAddServer, handleDeleteServer, handleGetServerAccessKey, handleRefreshServers } from "./routes/servers.ts";
 import { handleGetSettings, handleSaveSettings } from "./routes/settings.ts";
 import { handleGetResources, handleGetServerMetricsHistory, handleDeleteResource, handleCreateServer, handleGetVolumeDetail, handleListVolumeFiles, handleGetVolumeFile, handleGetServerDetail, handleGetVolumeDeletionAudit } from "./routes/resources.ts";
 import { handleCreateBucket, handleDeleteBucket, handleGetBucket, handleGetBucketObject, handleListBucketObjects, handleListBuckets } from "./routes/buckets.ts";
@@ -240,7 +240,11 @@ export const apiRoutes = {
   "/api/dashboard": { GET: (req: Request) => handleGetDashboard(req) },
 
   // --- Servers ---
-  "/api/servers": { GET: (req: Request) => handleGetServers(req) },
+  "/api/servers": {
+    GET: (req: Request) => handleGetServers(req),
+    POST: (req: Request) => handleAddServer(req),
+  },
+  "/api/servers/access-key": { GET: (req: Request) => handleGetServerAccessKey(req) },
   "/api/servers/refresh": { POST: (req: Request) => handleRefreshServers(req) },
   "/api/readiness": { GET: (req: Request) => handleGetReadiness(req) },
   "/api/servers/:id": { DELETE: (req: Request) => handleDeleteServer(req, serverIdFrom(req)) },

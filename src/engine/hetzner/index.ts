@@ -1,31 +1,46 @@
-import type { CloudServer, ServerType, VolumeInfo } from "./types.ts";
-import { hetznerApi } from "../../engine/hetzner/api.ts";
+// Hetzner Cloud, the one provider OCD can rent servers and volumes from. Only
+// server creation and deletion, the Hetzner volume driver, pricing and the
+// API-token setting may use this module; see src/engine/host-seam.test.ts.
+import { hetznerApi } from "./api.ts";
 import {
   createServer,
   getHetznerServer,
   waitForServerRunning,
   deleteHetznerServer,
   listHetznerServers,
-  ensureFirewall,
-  ensureFirewallAttached,
-  reconcilePublicPortsFirewalls,
-  type DesiredPublicPortsFirewall,
-} from "../../engine/hetzner/servers.ts";
+  type HetznerServer,
+} from "./servers.ts";
 import {
   createVolume,
-  attachVolume,
   detachVolume,
+  attachVolume,
   resizeVolume,
   renameVolume,
   deleteVolume,
-} from "../../engine/hetzner/volumes.ts";
-import {
-  ensureNetwork,
-  attachServerToNetwork,
-  getPrivateIpv4,
-} from "../../engine/hetzner/networks.ts";
-import { cloudInitScript } from "./cloud-init.ts";
-import { validateHetznerToken } from "../validate.ts";
+} from "./volumes.ts";
+import { ensureNetworkId } from "./networks.ts";
+import { getOrCreateLocalKeyPair } from "../host/ssh.ts";
+import { validateHetznerToken } from "../../shared/validate.ts";
+import type { CloudServer, VolumeInfo } from "./types.ts";
+
+/** hc-utils configures the private network interface and mounts attached
+ * volumes. Everything else is set up over SSH, as on any other server. */
+const USER_DATA = `#!/bin/bash
+export DEBIAN_FRONTEND=noninteractive
+apt-get -o DPkg::Lock::Timeout=300 update -qq
+apt-get -o DPkg::Lock::Timeout=300 install -y -qq hc-utils
+`;
+
+function toCloudServer(server: HetznerServer): CloudServer {
+  return {
+    providerId: String(server.id),
+    name: server.name,
+    ipv4: server.public_net.ipv4.ip,
+    ipv6: server.public_net.ipv6.ip || "",
+    routingAddress: server.private_net?.[0]?.ip ?? "",
+    status: server.status,
+  };
+}
 
 export const hetzner = {
   validateToken(token: string) {
@@ -68,88 +83,24 @@ export const hetzner = {
     return { id: String(data.ssh_key.id), name: data.ssh_key.name };
   },
 
-  async ensureFirewall() {
-    const id = await ensureFirewall();
-    return String(id);
-  },
-
-  async ensureFirewallAttached(firewallId: string, serverId: string) {
-    await ensureFirewallAttached(firewallId, serverId);
-  },
-
-  /** Converge the per-server public-ports firewalls; returns how many
-   * changes were made. */
-  async reconcilePublicPortsFirewalls(desired: DesiredPublicPortsFirewall[]): Promise<number> {
-    return (await reconcilePublicPortsFirewalls(desired)).length;
-  },
-
-  async listServerTypes() {
-    const data = (await hetznerApi(
-      "/server_types?per_page=50",
-    )) as Record<string, unknown>;
-    const types: ServerType[] = [];
-    for (const t of ((data.server_types as any[]) ?? [])) {
-      if (t.deprecation?.announced) continue;
-      types.push({
-        name: t.name,
-        description: t.description,
-        cores: t.cores,
-        memory: t.memory,
-        disk: t.disk,
-        locations: (t.prices ?? []).map(
-          (p: { location: string }) => p.location,
-        ),
-      });
-    }
-    types.sort((a, b) => a.memory - b.memory || a.cores - b.cores);
-    return types;
-  },
-
   async createServer(opts: {
     name: string;
     serverType: string;
     location: string;
     sshKeyName: string;
-    firewallId: string;
-    userData: string;
-    /** Private network to attach at create time — when set, the returned
-     *  CloudServer.routingAddress reflects the assigned address. */
-    networkId?: string;
   }): Promise<CloudServer> {
-    const userData = opts.userData || cloudInitScript({
-      extraPackages: ["hc-utils"],
-      extraCommands: ["systemctl enable hc-agent && systemctl start hc-agent"],
-    });
-    const server = await createServer({
+    return toCloudServer(await createServer({
       name: opts.name,
       server_type: opts.serverType,
       location: opts.location,
       ssh_key_name: opts.sshKeyName,
-      firewall_id: parseInt(opts.firewallId, 10),
-      network_id: opts.networkId ? parseInt(opts.networkId, 10) : undefined,
-      user_data: userData,
-    });
-    const networkId = opts.networkId ? parseInt(opts.networkId, 10) : 0;
-    const privateEntry = networkId
-      ? (server.private_net ?? []).find((n) => n.network === networkId)
-      : undefined;
-    return {
-      providerId: String(server.id),
-      ipv4: server.public_net.ipv4.ip,
-      ipv6: server.public_net.ipv6.ip || "",
-      routingAddress: privateEntry?.ip || "",
-      status: "creating",
-    };
+      network_id: await ensureNetworkId(),
+      user_data: USER_DATA,
+    }));
   },
 
   async getServer(providerId: string): Promise<CloudServer> {
-    const s = await getHetznerServer(providerId);
-    return {
-      providerId: String(s.id),
-      ipv4: s.public_net.ipv4.ip,
-      ipv6: s.public_net.ipv6.ip || "",
-      status: s.status,
-    };
+    return toCloudServer(await getHetznerServer(providerId));
   },
 
   async waitForRunning(providerId: string, onStatus?: (msg: string) => void) {
@@ -160,17 +111,8 @@ export const hetzner = {
     await deleteHetznerServer(providerId);
   },
 
-  async listServers() {
-    const servers = await listHetznerServers();
-    return servers.map((s) => ({
-      providerId: String(s.id),
-      ipv4: s.public_net.ipv4.ip,
-      ipv6: s.public_net.ipv6.ip || "",
-      status: s.status,
-      name: s.name,
-      type: "",
-      location: "",
-    }));
+  async listServers(): Promise<CloudServer[]> {
+    return (await listHetznerServers()).map(toCloudServer);
   },
 
   volumes: {
@@ -226,19 +168,6 @@ export const hetzner = {
     },
   },
 
-  networks: {
-    async ensure() {
-      const net = await ensureNetwork();
-      return { id: String(net.id) };
-    },
-    async attachServer(serverId: string, networkId: string) {
-      await attachServerToNetwork(serverId, parseInt(networkId, 10));
-    },
-    async getPrivateIpv4(serverId: string, networkId: string) {
-      return getPrivateIpv4(serverId, parseInt(networkId, 10));
-    },
-  },
-
   async getPricing() {
     try {
       const data = await hetznerApi("/pricing");
@@ -261,4 +190,18 @@ export const hetzner = {
 
 export type Hetzner = typeof hetzner;
 
-export type { ServerType, CloudServer, VolumeInfo } from "./types.ts";
+/** Create a server OCD can log in to, attached to the private network. */
+export async function createHetznerServer(
+  opts: { name: string; serverType: string; location: string },
+): Promise<CloudServer> {
+  const { publicKey } = await getOrCreateLocalKeyPair();
+  const sshKey = await hetzner.ensureSshKey("open-cli-deployment", publicKey);
+  return hetzner.createServer({ ...opts, sshKeyName: sshKey.name });
+}
+
+/** Find a server OCD created by its name. */
+export async function findHetznerServer(name: string): Promise<CloudServer | null> {
+  return (await hetzner.listServers()).find((server) => server.name === name) ?? null;
+}
+
+export type { CloudServer, VolumeInfo } from "./types.ts";

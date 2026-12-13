@@ -199,36 +199,24 @@ async function s3Request(
 
 }
 
-export const HETZNER_S3_REGIONS = ["fsn1", "nbg1", "hel1"] as const;
-export type HetznerS3Region = (typeof HETZNER_S3_REGIONS)[number];
-export const HETZNER_S3_ACCESS_KEY = "hetzner_s3_access_key";
-export const HETZNER_S3_SECRET_KEY = "hetzner_s3_secret_key";
-export const HETZNER_S3_REGION_SETTING = "hetzner_s3_region";
-export const DEFAULT_HETZNER_S3_REGION: HetznerS3Region = "fsn1";
+/** Any S3-compatible service works; where it runs is the operator's choice. */
+export const S3_ENDPOINT = "s3_endpoint";
+export const S3_REGION = "s3_region";
+export const S3_ACCESS_KEY = "s3_access_key";
+export const S3_SECRET_KEY = "s3_secret_key";
 
-export function isHetznerS3Region(value: string): value is HetznerS3Region {
-  return HETZNER_S3_REGIONS.includes(value as HetznerS3Region);
-}
-
-export function hetznerS3Endpoint(region: HetznerS3Region): string {
-  return `https://${region}.your-objectstorage.com`;
-}
-
-export function hetznerS3Region(settings: Record<string, string>): HetznerS3Region {
-  const region = settings[HETZNER_S3_REGION_SETTING] ?? "";
-  return isHetznerS3Region(region) ? region : DEFAULT_HETZNER_S3_REGION;
-}
-
-/** Hetzner Object Storage credentials, or null until both keys are configured. */
+/** S3 credentials, or null until the endpoint, region and both keys are configured. */
 export async function getS3Credentials(): Promise<S3Credentials | null> {
   const { getSettings } = await import("../../shared/db.ts");
   const [accessKey, secretKey] = await Promise.all([
-    secretStore.get(HETZNER_S3_ACCESS_KEY),
-    secretStore.get(HETZNER_S3_SECRET_KEY),
+    secretStore.get(S3_ACCESS_KEY),
+    secretStore.get(S3_SECRET_KEY),
   ]);
-  if (!accessKey || !secretKey) return null;
-  const region = hetznerS3Region(getSettings());
-  return { accessKey, secretKey, region, endpoint: hetznerS3Endpoint(region) };
+  const settings = getSettings();
+  const endpoint = settings[S3_ENDPOINT] ?? "";
+  const region = settings[S3_REGION] ?? "";
+  if (!accessKey || !secretKey || !endpoint || !region) return null;
+  return { accessKey, secretKey, region, endpoint };
 }
 
 export async function listBuckets(

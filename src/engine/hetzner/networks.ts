@@ -1,5 +1,5 @@
 import { hetznerApi } from "./api.ts";
-import { pollAction } from "./actions.ts";
+import * as db from "../../shared/db.ts";
 
 function log(context: string, ...args: unknown[]) {
   console.log(`[${new Date().toISOString()}] [hetzner:${context}]`, ...args);
@@ -23,7 +23,6 @@ type HetznerNetwork = {
 };
 
 type WithNetwork = { network: HetznerNetwork };
-type WithAction = { action?: { id: number } };
 
 /**
  * Ensure the shared `ocd-net` private network exists. Idempotent — returns
@@ -63,61 +62,11 @@ export async function ensureNetwork(): Promise<{ id: number; ipRange: string }> 
   return { id: data.network.id, ipRange: data.network.ip_range };
 }
 
-export async function getNetwork(networkId: number): Promise<HetznerNetwork> {
-  const data = (await hetznerApi(`/networks/${networkId}`)) as unknown as WithNetwork;
-  return data.network;
-}
-
-/**
- * Attach a server to the private network. If the server is already attached,
- * this call returns a Hetzner `conflict` error (`server already attached`),
- * which we swallow so the reconciler pass is idempotent.
- */
-export async function attachServerToNetwork(
-  serverId: string | number,
-  networkId: number,
-): Promise<void> {
-  log("network", `Attaching server ${serverId} to network ${networkId}`);
-  try {
-    const data = (await hetznerApi(
-      `/servers/${serverId}/actions/attach_to_network`,
-      {
-        method: "POST",
-        body: JSON.stringify({ network: networkId }),
-      },
-    )) as unknown as WithAction;
-    if (data.action?.id) {
-      await pollAction(data.action.id);
-    }
-    log("network", `Server ${serverId} attached to network ${networkId}`);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    // Hetzner returns "server already attached to network" as a conflict —
-    // treat it as success so callers can re-run the reconcile pass.
-    if (/already attached/i.test(msg)) {
-      log("network", `Server ${serverId} already attached to network ${networkId}`);
-      return;
-    }
-    throw err;
-  }
-}
-
-/**
- * Read the private IPv4 assigned to a server within `networkId`. The
- * server's `private_net` field is returned by the standard GET /servers/{id}
- * endpoint after attachment completes.
- */
-export async function getPrivateIpv4(
-  serverId: string | number,
-  networkId: number,
-): Promise<string> {
-  const data = (await hetznerApi(`/servers/${serverId}`)) as unknown as {
-    server: {
-      private_net: Array<{ network: number; ip: string }>;
-    };
-  };
-  const entry = (data.server.private_net ?? []).find(
-    (n) => n.network === networkId,
-  );
-  return entry?.ip ?? "";
+/** The network id, remembered in the `network_id` setting. */
+export async function ensureNetworkId(): Promise<number> {
+  const stored = Number(db.getSettings().network_id);
+  if (stored) return stored;
+  const { id } = await ensureNetwork();
+  db.saveSetting("network_id", String(id));
+  return id;
 }

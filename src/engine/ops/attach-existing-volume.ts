@@ -1,6 +1,6 @@
 import * as db from "../../shared/db.ts";
 import { recreateAppContainer } from "../deploy/index.ts";
-import { defaultStorageDriver, requireStorageDriver } from "../storage/index.ts";
+import { isAttachedTo, requireStorageDriver, storageDriverFor } from "../storage/index.ts";
 import { registerOp } from "./registry.ts";
 import {
   loadSingleReplicaTarget,
@@ -30,15 +30,10 @@ const validate: Step<AttachExistingVolumeInput, ValidateOut> = {
     const target = loadSingleReplicaTarget(ctx.input.appId, { requireNoVolume: true });
     const server = db.getServer(target.serverId)!;
     const retired = db.getRetiredVolumes().find((v) => v.provider_volume_id === ctx.input.volumeId);
-    const driver = requireStorageDriver(
-      ctx.input.driverId || retired?.driver_id || defaultStorageDriver().id,
-    );
+    const driver = storageDriverFor(server, ctx.input.driverId || retired?.driver_id);
     const volInfo = await driver.inspect(ctx.input.volumeId, server);
-    if (driver.portable && volInfo.location && volInfo.location !== target.serverLocation) {
-      throw new Error(
-        `Cannot attach: volume is in ${volInfo.location} but server is in ${target.serverLocation}`,
-      );
-    }
+    const attachError = driver.attachError(volInfo, server);
+    if (attachError) throw new Error(`Cannot attach: ${attachError}`);
     return {
       ...target,
       driverId: driver.id,
@@ -57,13 +52,13 @@ const attachVolume: Step<AttachExistingVolumeInput, { hostMountPath: string }> =
     const driver = requireStorageDriver(target.driverId);
     try {
       const info = await driver.inspect(ctx.input.volumeId, server);
-      if (info.attachedServerId === target.providerServerId || info.attachedServerId === String(target.serverId)) {
-        ctx.log(`volume ${ctx.input.volumeId} already attached to server ${target.providerServerId}`);
+      if (isAttachedTo(info, server.id)) {
+        ctx.log(`volume ${ctx.input.volumeId} already attached to server ${server.name}`);
         return { hostMountPath: target.hostMountPath };
       }
-      if (info.attachedServerId != null) {
+      if (info.attachment) {
         throw new FatalProbeError(
-          `Volume ${ctx.input.volumeId} is attached to unexpected server ${info.attachedServerId}; refusing to move it implicitly`,
+          `Volume ${ctx.input.volumeId} is attached to unexpected server ${info.attachment.label}; refusing to move it implicitly`,
         );
       }
     } catch (error) {
@@ -83,9 +78,9 @@ const attachVolume: Step<AttachExistingVolumeInput, { hostMountPath: string }> =
     try {
       await driver.attach(ctx.input.volumeId, server);
       const confirmed = await driver.inspect(ctx.input.volumeId, server);
-      if (confirmed.attachedServerId !== target.providerServerId && confirmed.attachedServerId !== String(target.serverId)) {
+      if (!isAttachedTo(confirmed, server.id)) {
         throw new Error(
-          `Provider did not confirm volume ${ctx.input.volumeId} on server ${target.providerServerId}`,
+          `Storage driver did not confirm volume ${ctx.input.volumeId} on server ${server.name}`,
         );
       }
     } catch (error) {
@@ -94,7 +89,7 @@ const attachVolume: Step<AttachExistingVolumeInput, { hostMountPath: string }> =
       // failed confirmation request.
       try {
         const state = await driver.inspect(ctx.input.volumeId, server);
-        if (state.attachedServerId === target.providerServerId || state.attachedServerId === String(target.serverId)) {
+        if (isAttachedTo(state, server.id)) {
           await driver.detach(ctx.input.volumeId, server);
         }
       } catch (rollbackError) {
@@ -126,7 +121,7 @@ const attachVolume: Step<AttachExistingVolumeInput, { hostMountPath: string }> =
     if (!server) return false;
     try {
       const info = await requireStorageDriver(target.driverId).inspect(ctx.input.volumeId, server);
-      return info.attachedServerId !== target.providerServerId && info.attachedServerId !== String(target.serverId);
+      return !isAttachedTo(info, server.id);
     } catch {
       return false;
     }

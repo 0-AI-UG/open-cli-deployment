@@ -6,14 +6,15 @@ and alias supported by that command.
 ## Setup
 
 ```text
-ocd bootstrap [--domain=HOSTNAME] [--app-domain=SUFFIX] [--server-type=TYPE]
-    [--location=LOCATION] [--volume-size=GB] [--image=REF] [--no-open]
+ocd bootstrap [--domain=HOSTNAME] [--app-domain=SUFFIX] [--image=REF] [--no-open]
+    --host=IP [--user=USER] [--routing-address=IP]                    # your server
+    [--server-type=TYPE] [--location=LOCATION] [--volume-size=GB]     # new at Hetzner
 ocd login <panel-url>
 ocd init [--image=REF] [--name=NAME] [--port=PORT] [--server=NAME]
     [--image-repository=REF] [--force]
 ```
 
-`bootstrap` creates a panel on a new Hetzner server and needs a running local
+`bootstrap` creates a panel on your own server (`--host`) or a new Hetzner server, and needs a running local
 Docker. Use a real `--domain`: without one the panel has a self-signed certificate,
 on which Chromium browsers refuse the required passkey. `init` writes a starter
 `.ocd-deploy.json` for the current directory and deploys nothing.
@@ -100,6 +101,7 @@ ocd envs generate <environment> <KEY> [--type=password|username]
 ocd servers
 ocd servers show <name|id> [--storage]
 ocd servers diagnose <name|id>
+ocd servers add <ip> --routing-address=<ip> [--name=X] [--user=root]
 ocd servers create --type=X --location=X
 ocd servers delete <name|id>
 ocd servers refresh
@@ -123,11 +125,10 @@ Remote-to-local copies only are supported.
 DNS has no mutation command. The panel displays records for the operator to
 create at any DNS provider.
 
-Buckets live in the Hetzner Object Storage account configured in Settings →
-Hetzner (region, access key, and secret key). Bucket creation and deletion require browser approval;
+Buckets live at the S3 endpoint configured in Settings → Infrastructure. Bucket creation and deletion require browser approval;
 deletion refuses non-empty buckets and never recursively removes objects.
 
-`ocd volumes` lists Hetzner volumes; local directories appear in
+`ocd volumes` lists block volumes; local directories appear in
 `ocd servers show <name|id> --storage` and `ocd app show <app> --storage`.
 Declare app-owned object access with manifest `storage` bindings. OCD creates
 and injects the scoped token during deployment. Use `ocd storage-readers create`

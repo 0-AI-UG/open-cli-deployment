@@ -6,7 +6,8 @@ import { syncAppIngress } from "../scale/traefik-manager.ts";
 import { registerOp } from "./registry.ts";
 import type { OpKindDefinition, Step } from "../types.ts";
 import { commitManifestDeliverySource } from "../manifest-delivery-source.ts";
-import { syncPublicPortFirewalls } from "../public-ports.ts";
+import { parsePlacement } from "../../shared/placement.ts";
+import { syncHostFirewalls } from "../host-firewalls.ts";
 
 type ApplyAppConfigInput = { appId: number; userId?: string; spec: DeployRequest };
 
@@ -27,7 +28,7 @@ const apply: Step<ApplyAppConfigInput, { changed: string[] }> = {
     const changed = changes.map((change) => change.field);
     const app = db.getApp(ctx.input.appId);
     if (changed.includes("public_ports") || (changed.includes("placement") && app && db.appUsesHostNetwork(app))) {
-      await syncPublicPortFirewalls();
+      await syncHostFirewalls({ requiredServerIds: Object.keys(parsePlacement(app?.placement)).map(Number) });
     }
     return { changed };
   },

@@ -1,14 +1,13 @@
-# Hetzner Object Storage
+# Object storage
 
-OCD can inventory, create, and delete buckets in one Hetzner Object Storage
-account. Object storage uses its own access key and secret key, separate from
-the Hetzner API token.
+OCD can inventory, create, and delete buckets at one S3-compatible service, such
+as Hetzner Object Storage, AWS S3, or Cloudflare R2.
 
 ## Configure
 
-Generate an access key and secret key in the Hetzner Console. In OCD, open
-**Settings → Hetzner** and enter the Object Storage region (`fsn1`, `nbg1`, or
-`hel1`) and both keys. OCD verifies the credentials before saving them and
+Generate an access key and secret key at your provider. In OCD, open **Settings →
+Infrastructure** and enter them with the service's HTTPS endpoint and region, for
+example `https://nbg1.your-objectstorage.com` and `nbg1`. OCD verifies the credentials before saving them and
 stores both values in its encrypted secret store. To rotate keys, update them
 in place.
 
@@ -35,7 +34,7 @@ storage bindings in their manifests instead.
 
 ## OCD-scoped application access
 
-Apps can instead use OCD-issued tokens; the Hetzner credentials stay in the
+Apps can instead use OCD-issued tokens; the S3 credentials stay in the
 panel. Each token is bound to a bucket, prefix, and explicit methods.
 The application requests short-lived object URLs from `/api/storage/authorize`
 and transfers bytes directly to object storage. List requests are constrained
@@ -91,7 +90,7 @@ into the container. Other names use `OCD_<NAME>_STORAGE_TOKEN` and
 `OCD_<NAME>_STORAGE_URL`. These override environment values and bypass shared
 variable projection. The panel displays masked, read-only binding details.
 Keep application driver settings (such as `STORAGE_DRIVER=ocd`) in normal app
-configuration and use the OCD client. No Hetzner credentials reach the app.
+configuration and use the OCD client. No S3 credentials reach the app.
 
 Permissions map to GET/HEAD (`read`), PUT (`write`), DELETE (`delete`), and LIST
 (`list`). Increment a binding's `generation` to rotate its token. Preparation

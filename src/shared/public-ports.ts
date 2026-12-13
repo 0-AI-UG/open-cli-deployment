@@ -1,7 +1,7 @@
 /**
  * Public ports: an app that declares `public_ports` runs on its server's host
- * network and OCD opens exactly those ports to the internet in a per-server
- * Hetzner Cloud Firewall. This is how non-HTTP services that need real public
+ * network and OCD opens exactly those ports to the internet in that server's
+ * firewall. This is how non-HTTP services that need real public
  * ports (a TURN relay, a game server) run on the fleet.
  *
  * Pure and dependency-light (zod only) so the CLI bundle, the panel routes and
@@ -33,8 +33,7 @@ export const RESERVED_PUBLIC_PORTS: ReadonlyArray<PublicPortRange> = [
 export const REPLICA_HOST_PORT_FLOOR = 10000;
 export const REPLICA_HOST_PORT_CEILING = 20199;
 
-/** Upper bound on entries per app; each becomes one firewall rule and Hetzner
- * allows 50 rules per firewall, shared by every app on the server. */
+/** Upper bound on entries per app; each becomes one firewall rule. */
 export const MAX_PUBLIC_PORT_ENTRIES = 10;
 
 const RANGE_PATTERN = /^(\d{1,5})-(\d{1,5})$/;
@@ -187,54 +186,37 @@ export function publicPortConflicts(
   return conflicts;
 }
 
-/** Hetzner Cloud Firewall inbound rule (the subset OCD writes). */
-export type PublicPortFirewallRule = {
-  direction: "in";
+/** One inbound rule of a server's firewall, open to every source. */
+export type PublicPortRule = {
   protocol: PublicPortProtocol;
+  /** `3478` or `49160-49999`. */
   port: string;
-  source_ips: string[];
   description: string;
 };
 
-const ANY_SOURCE = ["0.0.0.0/0", "::/0"];
-
-/** The exact inbound rules one server's public-ports firewall must hold for
- * the apps placed on it. Sorted for stable comparison. */
-export function publicPortFirewallRules(
-  apps: Array<{ name: string; public_ports: PublicPort[] }>,
-): PublicPortFirewallRule[] {
-  const rules: PublicPortFirewallRule[] = [];
+/** The public-port rules each server needs for the apps placed on it, sorted
+ * for stable comparison. Servers without any are absent. */
+export function publicPortRulesByServer(
+  apps: Array<{ name: string; placement: Record<string, number>; public_ports: PublicPort[] }>,
+): Map<number, PublicPortRule[]> {
+  const byServer = new Map<number, PublicPortRule[]>();
   for (const app of apps) {
-    for (const entry of app.public_ports) {
-      const range = toPublicPortRange(entry);
-      if (!range) continue;
-      rules.push({
-        direction: "in",
+    const rules = app.public_ports.map(toPublicPortRange).filter((r): r is PublicPortRange => r !== null)
+      .map((range) => ({
         protocol: range.protocol,
         port: range.start === range.end ? String(range.start) : `${range.start}-${range.end}`,
-        source_ips: ANY_SOURCE,
-        description: `${app.name} ${describePublicPort(range)}`.slice(0, 255),
-      });
-    }
-  }
-  return rules.sort((a, b) =>
-    a.protocol.localeCompare(b.protocol) ||
-    Number(a.port.split("-")[0]) - Number(b.port.split("-")[0]) ||
-    a.description.localeCompare(b.description));
-}
-
-/** Desired rules per server id, for every server that has at least one. */
-export function desiredPublicPortFirewalls(
-  apps: Array<{ name: string; placement: Record<string, number>; public_ports: PublicPort[] }>,
-): Map<number, PublicPortFirewallRule[]> {
-  const byServer = new Map<number, Array<{ name: string; public_ports: PublicPort[] }>>();
-  for (const app of apps) {
-    if (app.public_ports.length === 0) continue;
+        description: `${app.name} ${describePublicPort(range)}`,
+      }));
+    if (rules.length === 0) continue;
     for (const serverId of Object.keys(app.placement).map(Number)) {
-      const list = byServer.get(serverId) ?? [];
-      list.push(app);
-      byServer.set(serverId, list);
+      byServer.set(serverId, [...byServer.get(serverId) ?? [], ...rules]);
     }
   }
-  return new Map([...byServer].map(([serverId, list]) => [serverId, publicPortFirewallRules(list)]));
+  for (const rules of byServer.values()) {
+    rules.sort((a, b) =>
+      a.protocol.localeCompare(b.protocol) ||
+      Number(a.port.split("-")[0]) - Number(b.port.split("-")[0]) ||
+      a.description.localeCompare(b.description));
+  }
+  return byServer;
 }

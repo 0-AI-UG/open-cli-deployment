@@ -18,20 +18,9 @@ const fakeHetzner = {
     if (!/^[\x20-\x7e]+$/.test(tok)) return { valid: false, error: "bad chars" };
     return { valid: true, value: tok };
   },
-  listServerTypes: async () => [
-    { name: "cx22", description: "2 vCPU", cores: 2, memory: 4, disk: 40, locations: ["fsn1"] },
-  ],
   verifyToken: async () => {},
-  ensureSshKey: async () => ({ id: "k", name: "k" }),
-  ensureFirewall: async () => "fw-1",
-  ensureFirewallAttached: async () => {},
-  createServer: async () => ({ providerId: "", ipv4: "", ipv6: "", status: "running" }),
-  getServer: async () => ({ providerId: "", ipv4: "", ipv6: "", status: "running" }),
-  waitForRunning: async () => {},
-  deleteServer: async () => {},
-  listServers: async () => [],
 };
-mock.module("../../shared/hetzner/index.ts", () => ({ hetzner: fakeHetzner }));
+mock.module("../../engine/hetzner/index.ts", () => ({ hetzner: fakeHetzner }));
 const realS3 = await import("../../engine/object-storage/s3.ts");
 mock.module("../../engine/object-storage/s3.ts", () => ({
   ...realS3,
@@ -55,8 +44,8 @@ function req(body?: unknown): Request {
 
 beforeEach(async () => {
   await secretStore.delete("hetzner_api_token");
-  await secretStore.delete("hetzner_s3_access_key");
-  await secretStore.delete("hetzner_s3_secret_key");
+  await secretStore.delete("s3_access_key");
+  await secretStore.delete("s3_secret_key");
   await secretStore.delete("github_build_token");
   await secretStore.delete("oci_registry_password");
 });
@@ -142,23 +131,25 @@ describe("Hetzner settings", () => {
     expect((await handleSaveSettings(req({ hetzner_api_token: "short" }))).status).toBe(400);
     expect(await secretStore.get("hetzner_api_token")).toBeNull();
   });
+});
 
-  test("stores Object Storage credentials and region", async () => {
-    const r = await handleSaveSettings(req({
-      hetzner_s3_access_key: "access-key",
-      hetzner_s3_secret_key: "secret-key-value",
-      hetzner_s3_region: "nbg1",
-    }));
-    expect(r.status).toBe(200);
+describe("object storage settings", () => {
+  const s3 = { s3_endpoint: "https://s3.example.com/", s3_region: "eu-1", s3_access_key: "access-key", s3_secret_key: "secret-key-value" };
+
+  test("stores a connection to any S3 endpoint and keeps it when masked keys are submitted", async () => {
+    expect((await handleSaveSettings(req(s3))).status).toBe(200);
     const body = await (await handleGetSettings(req())).json();
-    expect(body.hetzner_s3_configured).toBe(true);
-    expect(body.hetzner_s3_region).toBe("nbg1");
-    expect(body.hetzner_s3_regions).toEqual(["fsn1", "nbg1", "hel1"]);
+    expect(body).toMatchObject({ s3_configured: true, s3_endpoint: "https://s3.example.com", s3_region: "eu-1" });
+    expect(body.s3_secret_key).not.toContain(s3.s3_secret_key);
+    expect((await handleSaveSettings(req({ s3_access_key: body.s3_access_key, s3_secret_key: body.s3_secret_key }))).status).toBe(200);
+    expect(await secretStore.get("s3_secret_key")).toBe(s3.s3_secret_key);
   });
 
-  test("rejects an unknown region or a single Object Storage key", async () => {
-    expect((await handleSaveSettings(req({ hetzner_s3_region: "us-east-1" }))).status).toBe(400);
-    expect((await handleSaveSettings(req({ hetzner_s3_access_key: "only-access" }))).status).toBe(400);
-    expect(await secretStore.get("hetzner_s3_access_key")).toBeNull();
+  test("rejects incomplete or malformed connections", async () => {
+    for (const bad of [
+      { s3_secret_key: "" }, { s3_endpoint: "" }, { s3_region: "" }, { s3_region: "EU West" },
+      { s3_endpoint: "http://s3.example.com" }, { s3_endpoint: "https://s3.example.com/bucket" },
+    ]) expect((await handleSaveSettings(req({ ...s3, ...bad }))).status).toBe(400);
+    expect(await secretStore.get("s3_access_key")).toBeNull();
   });
 });

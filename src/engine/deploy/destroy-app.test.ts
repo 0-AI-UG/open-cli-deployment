@@ -1,4 +1,4 @@
-import { useTempDataDir, makeFakeComputeProvider, randomSuffix } from "../../shared/test-helpers.ts";
+import { useTempDataDir, makeFakeHetzner, randomSuffix } from "../../shared/test-helpers.ts";
 useTempDataDir();
 
 import { describe, test, expect, mock, beforeEach } from "bun:test";
@@ -6,8 +6,8 @@ import { describe, test, expect, mock, beforeEach } from "bun:test";
 // All these mocks must be set up BEFORE importing lifecycle.ts so its static
 // imports resolve to the mocks.
 
-const compute = makeFakeComputeProvider();
-mock.module("../../shared/hetzner/index.ts", () => ({ hetzner: compute }));
+const compute = makeFakeHetzner();
+mock.module("../hetzner/index.ts", () => ({ hetzner: compute }));
 
 const sshExec = mock(async (..._args: unknown[]) => ({ exitCode: 0, stdout: "", stderr: "" }));
 const removeContainer = mock(async (..._args: unknown[]) => {});

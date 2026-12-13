@@ -210,7 +210,7 @@ function MobileNav({ hash }: { hash: string }) {
 
       <MobileActionSheet open={moreOpen} onClose={() => setMoreOpen(false)} title="Menu" subtitle={user?.username}>
         <MobileSheetAction icon={<Layers size={19} />} label="Environments" detail="Variables, secrets, and rollout behavior" onClick={() => { window.location.hash = "#/environments"; }} />
-        <MobileSheetAction icon={<Settings size={19} />} label="Settings" detail="Hetzner, build, panel, and users" onClick={() => { window.location.hash = "#/settings"; }} />
+        <MobileSheetAction icon={<Settings size={19} />} label="Settings" detail="Infrastructure, build, panel, and users" onClick={() => { window.location.hash = "#/settings"; }} />
         <MobileSheetAction icon={<User size={19} />} label="Account" detail="Security and profile" onClick={() => { window.location.hash = "#/account"; }} />
         <MobileSheetAction icon={copied ? <Check size={19} /> : <TerminalSquare size={19} />} label={copied ? "Copied install command" : "Copy CLI install command"} onClick={copy} />
         <div className="frame flex items-center justify-between bg-surface px-4 py-2.5">

@@ -1,6 +1,6 @@
 import * as db from "../../shared/db.ts";
 import { assertPlacementUsable, assertPublicPortsAvailable } from "../../shared/app-config.ts";
-import { syncPublicPortFirewalls } from "../public-ports.ts";
+import { syncHostFirewalls } from "../host-firewalls.ts";
 import { parsePlacement, type Placement } from "../../shared/placement.ts";
 import { migrateVolumeReplica, rollbackMigrateWithVolume, type VolumeMigrationContext } from "../scale/migrate.ts";
 import { addReplicas } from "../scale/scale-up.ts";
@@ -57,6 +57,8 @@ const loadAndValidate: Step<MoveInput, ValidateOut> = {
       if (!driver.portable) {
         throw new Error(`Volume ${app.volume_id} uses non-portable storage driver ${driver.id}`);
       }
+      const attachError = driver.attachError(await driver.inspect(app.volume_id), db.getServer(toServerId)!);
+      if (attachError) throw new Error(`Cannot move ${app.name}: ${attachError}`);
     }
     return { count, withVolume: !!app.volume_id };
   },
@@ -180,7 +182,7 @@ const syncIngressStep: Step<MoveInput, { ok: true }> = {
     const app = db.getApp(ctx.input.appId);
     if (app && db.appUsesHostNetwork(app)) {
       try {
-        await syncPublicPortFirewalls();
+        await syncHostFirewalls({ requiredServerIds: [ctx.input.fromServerId, ctx.input.toServerId] });
       } catch (err) {
         ctx.log(`Public ports firewall warning (the firewall controller retries within 5 minutes): ${err}`);
       }

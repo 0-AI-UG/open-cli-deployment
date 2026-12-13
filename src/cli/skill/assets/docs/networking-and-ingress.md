@@ -124,9 +124,7 @@ Rules:
 ## Public ports
 
 An app with `public_ports` runs on its server's host network and OCD opens
-exactly the declared ports in a per-server Hetzner Cloud Firewall
-(`ocd-public-ports-<server id>`), next to the fleet firewall that every server
-shares (SSH, HTTP, HTTPS, ICMP). Clients connect to the server's public
+exactly the declared ports in that server's [firewall](servers.md#firewall). Clients connect to the server's public
 address directly; nothing passes through the panel. The firewall changes when
 the app deploys, moves, changes its ports, or is deleted, and a controller
 re-checks every five minutes, repairing drift and closing ports nothing

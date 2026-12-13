@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   PublicPortsSchema,
-  desiredPublicPortFirewalls,
   normalizePublicPorts,
   parsePublicPorts,
   publicPortConflicts,
-  publicPortFirewallRules,
+  publicPortRulesByServer,
   publicPortsAppErrors,
   publicPortsErrors,
   toPublicPortRange,
@@ -88,21 +87,15 @@ describe("public port conflicts", () => {
   });
 });
 
-describe("public port firewall rules", () => {
-  test("renders one sorted inbound rule per declared entry", () => {
-    expect(publicPortFirewallRules([{ name: "turn", public_ports: TURN }])).toEqual([
-      { direction: "in", protocol: "tcp", port: "3478", source_ips: ["0.0.0.0/0", "::/0"], description: "turn 3478/tcp" },
-      { direction: "in", protocol: "udp", port: "3478", source_ips: ["0.0.0.0/0", "::/0"], description: "turn 3478/udp" },
-      { direction: "in", protocol: "udp", port: "49160-49999", source_ips: ["0.0.0.0/0", "::/0"], description: "turn 49160-49999/udp" },
-    ]);
-  });
-
-  test("groups rules by placed server and skips servers without public ports", () => {
-    const desired = desiredPublicPortFirewalls([
-      { name: "turn", placement: { "7": 1, "9": 1 }, public_ports: TURN },
-      { name: "web", placement: { "7": 2, "8": 1 }, public_ports: [] },
-    ]);
-    expect([...desired.keys()].sort()).toEqual([7, 9]);
-    expect(desired.get(7)).toHaveLength(3);
-  });
+test("public port rules are grouped by placed server and sorted", () => {
+  const rules = publicPortRulesByServer([
+    { name: "turn", placement: { "7": 1, "9": 1 }, public_ports: TURN },
+    { name: "web", placement: { "7": 2, "8": 1 }, public_ports: [] },
+  ]);
+  expect([...rules.keys()].sort()).toEqual([7, 9]);
+  expect(rules.get(7)).toEqual([
+    { protocol: "tcp", port: "3478", description: "turn 3478/tcp" },
+    { protocol: "udp", port: "3478", description: "turn 3478/udp" },
+    { protocol: "udp", port: "49160-49999", description: "turn 49160-49999/udp" },
+  ]);
 });

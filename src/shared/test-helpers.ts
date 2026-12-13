@@ -4,7 +4,7 @@ import { mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { mock } from "bun:test";
-import type { Hetzner } from "./hetzner/index.ts";
+import type { Hetzner } from "../engine/hetzner/index.ts";
 import type { OperationRow } from "./db/operations.ts";
 
 /** Return the test run's temp data dir. Setting OCD_DATA_DIR here would be
@@ -38,7 +38,7 @@ export function seedTestUser(): string {
 
 /** Factory for a fully-stubbed Hetzner client. Every method is a bun mock
  *  so callers can assert calls and override return values per-test. */
-export function makeFakeComputeProvider(
+export function makeFakeHetzner(
   overrides: Partial<Hetzner> = {},
 ): Hetzner & {
   // surface the mocks for assertion
@@ -47,9 +47,6 @@ export function makeFakeComputeProvider(
     createServer: ReturnType<typeof mock>;
     getServer: ReturnType<typeof mock>;
     ensureSshKey: ReturnType<typeof mock>;
-    ensureFirewall: ReturnType<typeof mock>;
-    ensureFirewallAttached: ReturnType<typeof mock>;
-    reconcilePublicPortsFirewalls: ReturnType<typeof mock>;
     volumeCreate: ReturnType<typeof mock>;
     volumeDelete: ReturnType<typeof mock>;
     volumeAttach: ReturnType<typeof mock>;
@@ -61,6 +58,7 @@ export function makeFakeComputeProvider(
     deleteServer: mock(async (_id: string) => {}),
     createServer: mock(async (opts: { name: string }) => ({
       providerId: `h-${opts.name}-${Math.random()}`,
+      name: opts.name,
       ipv4: "10.0.0.1",
       ipv6: "",
       routingAddress: "",
@@ -68,14 +66,13 @@ export function makeFakeComputeProvider(
     })),
     getServer: mock(async (id: string) => ({
       providerId: id,
+      name: "",
       ipv4: "10.0.0.1",
       ipv6: "",
+      routingAddress: "",
       status: "running",
     })),
     ensureSshKey: mock(async (name: string) => ({ id: "k1", name })),
-    ensureFirewall: mock(async () => "fw-1"),
-    ensureFirewallAttached: mock(async () => {}),
-    reconcilePublicPortsFirewalls: mock(async () => 0),
     volumeCreate: mock(async (opts: { name: string; sizeGb: number }) => ({
       providerId: `v-${opts.name}`,
       linuxDevice: "/dev/sdb",
@@ -89,10 +86,6 @@ export function makeFakeComputeProvider(
     validateToken: () => ({ valid: true, value: "x".repeat(40) }),
     verifyToken: async () => {},
     ensureSshKey: _mocks.ensureSshKey,
-    ensureFirewall: _mocks.ensureFirewall,
-    ensureFirewallAttached: _mocks.ensureFirewallAttached,
-    reconcilePublicPortsFirewalls: _mocks.reconcilePublicPortsFirewalls,
-    listServerTypes: async () => [],
     createServer: _mocks.createServer,
     getServer: _mocks.getServer,
     waitForRunning: async () => {},
@@ -113,11 +106,6 @@ export function makeFakeComputeProvider(
       resize: async () => {},
       rename: _mocks.volumeRename,
       delete: _mocks.volumeDelete,
-    },
-    networks: {
-      ensure: async () => ({ id: "net-1" }),
-      attachServer: async () => {},
-      getPrivateIpv4: async () => "10.0.0.2",
     },
     getPricing: async () => null,
     ...overrides,

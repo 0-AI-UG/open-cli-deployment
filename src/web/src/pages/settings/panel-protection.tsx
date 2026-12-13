@@ -33,10 +33,10 @@ export function PanelProtection() {
     void get("/api/resources/buckets")
       .then((result: { configured: boolean; buckets: { name: string }[] }) => {
         if (cancelled) return;
-        setBucketList({ names: result.buckets.map(b => b.name), error: result.configured ? "" : "Configure Hetzner Object Storage credentials in Settings → Hetzner." });
+        setBucketList({ names: result.buckets.map(b => b.name), error: result.configured ? "" : "Configure object storage in Settings → Infrastructure." });
       })
       .catch(() => {
-        if (!cancelled) setBucketList({ names: [], error: "Could not load buckets. Check the Hetzner Object Storage credentials and permission to list buckets, then retry." });
+        if (!cancelled) setBucketList({ names: [], error: "Could not load buckets. Check the S3 credentials and permission to list buckets, then retry." });
       });
     return () => { cancelled = true; };
   }, [showSetup, bucketRefresh]);
@@ -91,7 +91,7 @@ export function PanelProtection() {
         <p className="px-4 pt-4 text-sm text-fg-dim">Choose where to store your backups and save a recovery key. Application databases and volumes are excluded.</p>
         <section className="px-4 pt-5">
           <h4 className="text-sm font-semibold text-fg">Storage destination</h4>
-          <Field divider align="start" label="Bucket" hint="Buckets in your Hetzner Object Storage account.">
+          <Field divider align="start" label="Bucket" hint="Buckets at your object storage endpoint.">
             <div className="space-y-2">
               <NeoSelect value={validBucket ? form.backup_bucket : ""} onChange={value => set("backup_bucket", value)} options={buckets.map(name => ({ value: name, label: name }))} disabled={busy || bucketsLoading || !!bucketError || buckets.length === 0} placeholder={bucketsLoading ? "Loading buckets…" : bucketError ? "Buckets unavailable" : buckets.length === 0 ? "No buckets found" : "Select a bucket"} />
               {bucketError && <p role="alert" className="text-xs text-danger">{bucketError}</p>}

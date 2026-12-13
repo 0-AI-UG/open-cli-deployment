@@ -4,7 +4,8 @@ import { awaitChildren } from "./_children.ts";
 import { registerOp } from "./registry.ts";
 import { assertCleanupComplete, softStep, runDbCleanupGate } from "./_shared.ts";
 import type { OpKindDefinition, Step } from "../types.ts";
-import { hetzner } from "../../shared/hetzner/index.ts";
+import { hetzner } from "../hetzner/index.ts";
+import { releaseHost } from "../host/release.ts";
 
 type DestroyServerInput = { serverId: number };
 
@@ -26,7 +27,7 @@ const preflight: Step<DestroyServerInput, { ok: true }> = {
     );
     if (localApp || retainedLocal) {
       throw new Error(
-        `Cannot disconnect ${server.name} while server-local volumes are tracked; remove their apps and permanently delete retained volumes first`,
+        `Cannot remove ${server.name} while server-local volumes are tracked; remove their apps and permanently delete retained volumes first`,
       );
     }
     if (db.getCiRunnerByServerId(ctx.input.serverId)) throw new Error("Remove the CI runner before deleting its server");
@@ -88,13 +89,20 @@ const assertChildCleanup: Step<DestroyServerInput, { ok: true }> = {
   },
 };
 
-const deleteCloudServer: Step<DestroyServerInput, { ok: boolean; error?: string }> = {
-  name: "delete_cloud_server",
-  label: "Delete cloud server",
+/** OCD deletes the servers it created. One the operator added is only released,
+ * and its being unreachable must not keep it in the fleet. */
+const removeServer: Step<DestroyServerInput, { ok: boolean; error?: string }> = {
+  name: "remove_server",
+  label: "Delete or release the server",
   async run(ctx) {
     const server = db.getServer(ctx.input.serverId);
-    if (!server?.provider_id) return { ok: true };
-    const r = await softStep(ctx, "delete_cloud_server", async () => {
+    if (!server) return { ok: true };
+    if (!db.isRentedServer(server)) {
+      await releaseHost(server).catch((error) =>
+        ctx.log(`Could not clean up ${server.name}; remove OCD's services and SSH key from it yourself: ${error}`));
+      return { ok: true };
+    }
+    const r = await softStep(ctx, "remove_server", async () => {
       await hetzner.deleteServer(server.provider_id);
     });
     return r.ok ? { ok: true } : { ok: false, error: r.error };
@@ -149,7 +157,7 @@ const destroyServerOp: OpKindDefinition<DestroyServerInput> = {
     preflight,
     destroyAppsOnServer,
     assertChildCleanup,
-    deleteCloudServer,
+    removeServer,
     deleteDbRows,
     assertDbCleanup,
   ],

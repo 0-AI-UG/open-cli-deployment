@@ -6,7 +6,7 @@ import {
   removeContainer,
 } from "../../shared/remote/index.ts";
 import { syncAllTraefik } from "../scale/traefik-manager.ts";
-import { syncPublicPortFirewalls } from "../public-ports.ts";
+import { syncHostFirewalls } from "../host-firewalls.ts";
 import { requireStorageDriver } from "../storage/index.ts";
 import { registerOp } from "./registry.ts";
 import { assertCleanupComplete, softStep, runDbCleanupGate } from "./_shared.ts";
@@ -78,7 +78,8 @@ const removeIngressRoute: Step<DestroyInput, { ok: boolean; error?: string }> = 
       await syncAllTraefik();
       // Close the app's public ports; the firewall controller retries a failure.
       if ((prior["mark_deleting"] as { hadPublicPorts?: true } | undefined)?.hadPublicPorts) {
-        await syncPublicPortFirewalls();
+        const { affectedServerIds } = prior["stop_and_remove_containers"] as { affectedServerIds: number[] };
+        await syncHostFirewalls({ requiredServerIds: affectedServerIds });
       }
     });
     return r.ok ? { ok: true } : { ok: false, error: r.error };

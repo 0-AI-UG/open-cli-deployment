@@ -12,7 +12,7 @@
 // Block-name convention used by callers:
 //   - user apps:  `app-${app.id}`
 
-import { sshExec as realSshExec } from "./ssh.ts";
+import { sshExec as realSshExec } from "../host/ssh.ts";
 type SshExecFn = typeof realSshExec;
 let _sshExec: SshExecFn = realSshExec;
 /** Test-only seam: override the ssh executor. Reset with __resetSshExecForTest. */

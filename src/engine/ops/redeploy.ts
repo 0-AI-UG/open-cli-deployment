@@ -14,7 +14,8 @@ import {
   resolveAppEnvVars,
 } from "../../shared/env-crypto.ts";
 import { rollingRedeploy } from "../scale/index.ts";
-import { syncPublicPortFirewalls } from "../public-ports.ts";
+import { parsePlacement } from "../../shared/placement.ts";
+import { syncHostFirewalls } from "../host-firewalls.ts";
 import { syncAppIngress } from "../scale/traefik-manager.ts";
 import { replicaBindHost } from "../scale/types.ts";
 import { replaceRoutedReplica } from "../scale/routed-replacement.ts";
@@ -35,7 +36,7 @@ import {
   type RemoteRevisionSnapshot,
 } from "./_revision-snapshot.ts";
 import { commitManifestDeliverySource } from "../manifest-delivery-source.ts";
-import { assertRolloutDiskSpace } from "../hetzner/build.ts";
+import { assertRolloutDiskSpace } from "../host/build.ts";
 
 type RedeployInput = {
   appId: number;
@@ -485,7 +486,7 @@ const syncIngressStep: Step<RedeployInput, { ok: true }> = {
     const commit = prior["commit_candidate_config"] as { publicPortsChanged?: boolean } | undefined;
     const app = db.getApp(ctx.input.appId);
     if (commit?.publicPortsChanged || (app && db.appUsesHostNetwork(app))) {
-      await syncPublicPortFirewalls();
+      await syncHostFirewalls({ requiredServerIds: Object.keys(parsePlacement(app?.placement)).map(Number) });
     }
     return { ok: true };
   },

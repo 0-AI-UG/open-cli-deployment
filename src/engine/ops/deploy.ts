@@ -3,7 +3,7 @@ import { normalizeNtfyBindings, prepareNtfyBindings, saveAppNtfy, appNtfyEnv, de
 import { resolveStorageBindings, prepareStorageBindings, saveAppStorage, appStorageEnv, deleteAppStorage } from "../../shared/object-storage.ts";
 import type { DeployRequest } from "../../shared/rpc.ts";
 import dbInstance, * as db from "../../shared/db.ts";
-import { isNotFoundError } from "../../shared/hetzner/errors.ts";
+import { isNotFoundError } from "../../shared/errors.ts";
 import {
   assertPlacementUsable,
   assertPublicPortsAvailable,
@@ -33,12 +33,13 @@ import { registerOp } from "./registry.ts";
 import { FatalProbeError, type OpContext, type OpKindDefinition, type Step } from "../types.ts";
 import { attestReplica, hashEnvironment, latestDesiredImage } from "../revision.ts";
 import { addReplicas } from "../scale/scale-up.ts";
-import { syncPublicPortFirewalls } from "../public-ports.ts";
+import { syncHostFirewalls } from "../host-firewalls.ts";
 import { describePublicPort } from "../../shared/public-ports.ts";
-import { assertRolloutDiskSpace } from "../hetzner/build.ts";
+import { assertRolloutDiskSpace } from "../host/build.ts";
 import { commitManifestDeliverySource } from "../manifest-delivery-source.ts";
 import {
-  defaultStorageDriver,
+  isAttachedTo,
+  storageDriverFor,
   requireStorageDriver,
   type StorageDriver,
 } from "../storage/index.ts";
@@ -187,13 +188,10 @@ const createVolume: Step<DeployInput, VolumeOut> = {
     const server = prior["resolve_placement"] as ServerOut;
     const serverRow = db.getServer(server.serverId);
     if (!serverRow) throw new FatalProbeError(`Server ${server.serverId} not found`);
-    const driver = req.volume_driver
-      ? requireStorageDriver(req.volume_driver)
-      : defaultStorageDriver();
-    const attachedServerId = driver.portable ? serverRow.provider_id : String(serverRow.id);
+    const driver = storageDriverFor(serverRow, req.volume_driver);
     if (req.volume_id) {
       const info = await driver.inspect(req.volume_id, serverRow).catch(() => null);
-      if (!info || info.attachedServerId !== attachedServerId) return null;
+      if (!info || !isAttachedTo(info, serverRow.id)) return null;
       if (info.sizeGb > req.volume_size) {
         throw new FatalProbeError(`Cannot shrink volume ${req.volume_id} from ${info.sizeGb}GB to ${req.volume_size}GB`);
       }
@@ -222,7 +220,7 @@ const createVolume: Step<DeployInput, VolumeOut> = {
     }
     if (
       existing.sizeGb !== req.volume_size ||
-      (existing.attachedServerId != null && existing.attachedServerId !== attachedServerId)
+      (existing.attachment && !isAttachedTo(existing, serverRow.id))
     ) {
       throw new FatalProbeError(
         `Volume name collision for ${volName}: storage volume ${existing.id} ` +
@@ -252,21 +250,20 @@ const createVolume: Step<DeployInput, VolumeOut> = {
     const server = prior["resolve_placement"] as ServerOut;
     const volumeServer = db.getServer(server.serverId);
     if (!volumeServer) throw new Error(`Server ${server.serverId} not found`);
-    const driver = req.volume_driver
-      ? requireStorageDriver(req.volume_driver)
-      : defaultStorageDriver();
-    const attachedServerId = driver.portable ? volumeServer.provider_id : String(volumeServer.id);
+    const driver = storageDriverFor(volumeServer, req.volume_driver);
 
     if (req.volume_id) {
       const info = await driver.inspect(req.volume_id, volumeServer);
-      if (info.attachedServerId && info.attachedServerId !== attachedServerId) {
+      if (info.attachment && !isAttachedTo(info, volumeServer.id)) {
         throw new Error(`Cannot adopt volume ${req.volume_id}: it is attached to another server`);
       }
+      const attachError = driver.attachError(info, volumeServer);
+      if (attachError) throw new Error(`Cannot adopt volume ${req.volume_id}: ${attachError}`);
       if (info.sizeGb > req.volume_size) {
         throw new Error(`Cannot shrink volume ${req.volume_id} from ${info.sizeGb}GB to ${req.volume_size}GB`);
       }
       if (info.sizeGb > 0 && info.sizeGb < req.volume_size) await driver.resize(req.volume_id, req.volume_size, volumeServer);
-      const wasDetached = !info.attachedServerId;
+      const wasDetached = !info.attachment;
       if (wasDetached) await driver.attach(req.volume_id, volumeServer);
       const containerPath = req.volume_path || "/data";
       ctx.log(`Adopted volume ${req.volume_id} (${req.volume_size}GB at ${containerPath})`);
@@ -706,7 +703,7 @@ const syncIngressStep: Step<DeployInput, { domain: string }> = {
     );
     const publicPorts = ctx.input.public_ports ?? [];
     if (publicPorts.length > 0) {
-      await syncPublicPortFirewalls();
+      await syncHostFirewalls({ requiredServerIds: Object.keys((prior["resolve_placement"] as ServerOut).placement).map(Number) });
       db.appendDeployLog(
         appOut.appId,
         `[ingress] Public ports open on the server firewall: ${publicPorts.map(describePublicPort).join(", ")}`,
@@ -725,7 +722,7 @@ const syncIngressStep: Step<DeployInput, { domain: string }> = {
     }
     if ((ctx.input.public_ports ?? []).length > 0) {
       try {
-        await syncPublicPortFirewalls({ excludeAppIds: [appOut.appId] });
+        await syncHostFirewalls({ excludeAppIds: [appOut.appId] });
       } catch (err) {
         ctx.log(`Failed to close public ports (the firewall controller retries): ${err}`);
       }

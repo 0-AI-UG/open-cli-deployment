@@ -7,6 +7,8 @@ mock.module("../engine/object-storage/s3.ts", () => ({ ...realS3,
 }));
 const storage = await import("./object-storage.ts");
 beforeEach(() => {
+db.saveSetting("s3_endpoint", "https://fsn1.your-objectstorage.com");
+db.saveSetting("s3_region", "fsn1");
 if (db.getPanel()) return;
 database.run("PRAGMA foreign_keys=OFF");
 db.insertPanel({ server_id: 1, name: "panel", domain: "panel.example.com", image_ref: `ghcr.io/test/panel@sha256:${"a".repeat(64)}`, container_port: 3001, host_port: 3001 });

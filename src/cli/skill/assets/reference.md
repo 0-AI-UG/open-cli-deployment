@@ -17,7 +17,7 @@ require no GitHub Actions runner.
 - [Releases](docs/releases.md)
 - [Environments and secrets](docs/environments-and-secrets.md)
 - [Networking and ingress](docs/networking-and-ingress.md)
-- [Hetzner infrastructure](docs/hetzner-infrastructure.md)
+- [Servers](docs/servers.md)
 - [Scaling, storage, and placement](docs/scaling-storage-and-placement.md)
 - [Operations and recovery](docs/operations-and-recovery.md)
 - [Security and deletion](docs/security-and-deletion.md)

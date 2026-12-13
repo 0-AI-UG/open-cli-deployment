@@ -3,7 +3,7 @@ export { StorageBindingsSchema, type StorageBindings };
 import { createHash, randomBytes } from "node:crypto";
 import * as db from "./db.ts";
 import { encryptValue, decryptValue } from "./secret-store.ts";
-import { getS3Credentials, hetznerS3Endpoint, hetznerS3Region, listBuckets, validateBucketName } from "../engine/object-storage/s3.ts";
+import { getS3Credentials, listBuckets, S3_ENDPOINT, S3_REGION, validateBucketName } from "../engine/object-storage/s3.ts";
 import { validObjectKey } from "../engine/object-storage/presign.ts";
 
 export type StorageMethod = "GET" | "HEAD" | "PUT" | "DELETE" | "LIST";
@@ -27,10 +27,10 @@ export function saveAppStorage(id: number, bindings: StorageBindings, initial = 
   })();
 }
 export const storageTokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
-/** Grants are tied to the Hetzner Object Storage region they were issued for. */
+/** Grants are tied to the S3 endpoint and region they were issued for. */
 function storageLocation(): { endpoint: string; region: string } {
-  const region = hetznerS3Region(db.getSettings());
-  return { endpoint: hetznerS3Endpoint(region), region };
+  const settings = db.getSettings();
+  return { endpoint: settings[S3_ENDPOINT] ?? "", region: settings[S3_REGION] ?? "" };
 }
 const specKey = (binding: StorageBindings[string]) => storageTokenHash(JSON.stringify(binding));
 export function resolveStorageBindings(input: StorageBindings = {}): StorageBindings {
@@ -59,8 +59,8 @@ export async function prepareStorageBindings(app: { id: number; name: string }, 
     const current = getStorageGrants().find(g => g.appId === app.id && g.binding === name && g.specKey === specKey(spec));
     if (current && current.endpoint === location.endpoint && current.region === location.region) continue;
     const credentials = await getS3Credentials();
-    if (!credentials) throw new Error("Hetzner Object Storage is not configured; add its credentials in Settings");
-    if (!(await listBuckets(credentials)).some(b => b.name === spec.bucket)) throw new Error(`Storage binding ${name}: bucket ${spec.bucket} not found in Hetzner Object Storage (${credentials.region})`);
+    if (!credentials) throw new Error("Object storage is not configured; add its credentials in Settings");
+    if (!(await listBuckets(credentials)).some(b => b.name === spec.bucket)) throw new Error(`Storage binding ${name}: bucket ${spec.bucket} not found at ${credentials.endpoint}`);
     const token = `ocds_${randomBytes(32).toString("hex")}`;
     const encrypted = await encryptValue(token);
     const grants = getStorageGrants();

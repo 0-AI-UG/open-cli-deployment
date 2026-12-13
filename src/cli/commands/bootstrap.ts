@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCliArgs, positiveIntegerFlag } from "../args.ts";
@@ -6,6 +6,7 @@ import { openBrowser } from "../browser.ts";
 import { panelFetcher, savePanelUrl, usesSelfSignedTls } from "../config.ts";
 import { BOLD, DIM, GREEN, RESET, YELLOW } from "../format.ts";
 import { promptHidden, promptLine } from "../prompt.ts";
+import { authorizeHost, isPrivateAddress } from "../host-access.ts";
 import { VERSION } from "../version.ts";
 import { login } from "./login.ts";
 import { doctor } from "./doctor.ts";
@@ -19,9 +20,13 @@ type BootstrapConfig = {
   server_type?: string;
   server_location?: string;
   volume_size?: number;
+  host?: { ipv4: string; routing_address: string; ssh_host_key: string; ssh_private_key: string; ssh_public_key: string };
 };
 
 const schema = {
+  host: { type: "string" as const },
+  user: { type: "string" as const },
+  "routing-address": { type: "string" as const },
   domain: { type: "string" as const },
   "app-domain": { type: "string" as const },
   "server-type": { type: "string" as const },
@@ -39,22 +44,30 @@ function stringFlag(flags: Record<string, boolean | string | string[]>, name: st
 function usage(): void {
   console.log(`${BOLD}Usage:${RESET} ocd bootstrap [options]
 
-Interactively create a panel on a new Hetzner Cloud server.
+Interactively create a panel, on your own server or on a new Hetzner server.
 This command does not require an existing panel login.
+
+${BOLD}On your own server${RESET} (Debian or Ubuntu):
+  --host=IP                 Server to install the panel on, reached with your SSH
+  --user=USER               SSH user with root or passwordless sudo (default: root)
+  --routing-address=IP      Address your other servers will reach it at
+                            (default: its private address, if it has exactly one)
+
+${BOLD}On a new Hetzner server${RESET} (without --host):
+  --server-type=TYPE        Server type (default: cx23)
+  --location=LOCATION       Location (default: nbg1)
+  --volume-size=GB          Panel volume size (default: 10)
+The API token is read from HETZNER_API_TOKEN, or prompted for.
 
 ${BOLD}Options:${RESET}
   --domain=HOSTNAME         Panel hostname (recommended); omit for a self-signed
                             nip.io address, which Chromium browsers cannot set up
   --app-domain=SUFFIX       Default application domain suffix
-  --server-type=TYPE        Hetzner server type (default: cx23)
-  --location=LOCATION       Hetzner location (default: nbg1)
-  --volume-size=GB          Panel volume size (default: 10)
   --image=REF               Bootstrap image tag or digest
   --no-open                 Do not open the setup page after deployment
 
-Requires Docker on this machine, only while the installer runs. The Hetzner API
-token is read from HETZNER_API_TOKEN, or prompted for. Without a terminal, unset
-options use their defaults.`);
+Requires Docker on this machine, only while the installer runs. Without a
+terminal, unset options use their defaults.`);
 }
 
 async function capture(command: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -148,15 +161,58 @@ async function waitForBrowserSetup(panelUrl: string, insecureTls: boolean): Prom
   throw new Error(`Timed out waiting for browser setup. The panel is running: finish setup at ${panelUrl}, then run: ocd login ${panelUrl}`);
 }
 
+/** A keypair only the new panel will hold; the operator's own key stays private. */
+async function createPanelKeyPair(): Promise<{ privateKey: string; publicKey: string }> {
+  const dir = mkdtempSync(join(tmpdir(), "ocd-key-"));
+  try {
+    const path = join(dir, "id_ed25519");
+    const result = await capture(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "open-cli-deployment", "-f", path]);
+    if (result.code !== 0) throw new Error(`ssh-keygen failed: ${result.stderr.trim()}`);
+    return { privateKey: readFileSync(path, "utf8"), publicKey: readFileSync(`${path}.pub`, "utf8").trim() };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function chooseRoutingAddress(requested: string, addresses: string[], ip: string): string {
+  const has = `The server has: ${addresses.join(", ")}`;
+  if (requested) {
+    if (!addresses.includes(requested)) throw new Error(`--routing-address ${requested} is not configured on the server. ${has}`);
+    return requested;
+  }
+  const privateAddresses = addresses.filter(isPrivateAddress);
+  if (privateAddresses.length === 1) return privateAddresses[0];
+  if (privateAddresses.length === 0 && addresses.includes(ip)) return ip;
+  throw new Error(`Choose the address your other servers will use with --routing-address. ${has}`);
+}
+
+async function prepareHost(ip: string, user: string, routingAddress: string): Promise<NonNullable<BootstrapConfig["host"]>> {
+  const keys = await createPanelKeyPair();
+  const host = await authorizeHost(ip, user, keys.publicKey);
+  return {
+    ipv4: ip,
+    routing_address: chooseRoutingAddress(routingAddress, host.addresses, ip),
+    ssh_host_key: host.sshHostKey,
+    ssh_private_key: keys.privateKey,
+    ssh_public_key: keys.publicKey,
+  };
+}
+
 export async function bootstrap(args: string[]): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) return usage();
   const { flags } = parseCliArgs(args, schema, { maxPositionals: 0 });
+  const hostIp = stringFlag(flags, "host");
+  const rentOnly = ["server-type", "location", "volume-size"].filter((name) => hostIp && flags[name] !== undefined);
+  const hostOnly = ["user", "routing-address"].filter((name) => !hostIp && flags[name] !== undefined);
+  if (rentOnly.length) throw new Error(`--${rentOnly[0]} applies to a new Hetzner server and cannot be combined with --host`);
+  if (hostOnly.length) throw new Error(`--${hostOnly[0]} requires --host`);
   const serverType = stringFlag(flags, "server-type") || "cx23";
   const location = stringFlag(flags, "location") || "nbg1";
   const volumeSize = positiveIntegerFlag(flags["volume-size"], "volume-size", { defaultValue: 10 })!;
   await requireDocker();
 
-  console.log(`This creates a ${BOLD}${serverType}${RESET} server and a ${BOLD}${volumeSize} GB${RESET} volume in ${BOLD}${location}${RESET}, billed to your Hetzner account.\n`);
+  if (hostIp) console.log(`This installs the panel on ${BOLD}${hostIp}${RESET}, disables SSH password login there and takes over its firewall.\n`);
+  else console.log(`This creates a ${BOLD}${serverType}${RESET} server and a ${BOLD}${volumeSize} GB${RESET} volume in ${BOLD}${location}${RESET}, billed to your Hetzner account.\n`);
   const domain = await optionalSetting(stringFlag(flags, "domain"), "Panel domain, for example panel.example.com: ");
   if (!domain) {
     console.log(`${YELLOW}Without a domain the panel uses a self-signed certificate.${RESET} Chrome and other Chromium browsers
@@ -167,13 +223,16 @@ Use a (sub)domain you control if you can.`);
     }
   }
   const appDomain = await optionalSetting(stringFlag(flags, "app-domain"), "Default application domain (optional): ");
-  if (!process.env.HETZNER_API_TOKEN) {
+  if (!hostIp && !process.env.HETZNER_API_TOKEN) {
     const token = process.stdin.isTTY ? await promptHidden("Hetzner API token (read & write): ") : "";
     if (!token) throw new Error("HETZNER_API_TOKEN is required");
     process.env.HETZNER_API_TOKEN = token;
   }
 
   const imageRef = await resolveImage(stringFlag(flags, "image") || DEFAULT_IMAGE);
+  const host = hostIp
+    ? await prepareHost(hostIp, stringFlag(flags, "user") || "root", stringFlag(flags, "routing-address"))
+    : undefined;
   const generatedDir = mkdtempSync(join(tmpdir(), "ocd-bootstrap-"));
   const configPath = join(generatedDir, "panel.json");
   try {
@@ -181,9 +240,7 @@ Use a (sub)domain you control if you can.`);
       panel_image_ref: imageRef,
       ...(domain ? { domain } : {}),
       ...(appDomain ? { default_domain_suffix: appDomain } : {}),
-      server_type: serverType,
-      server_location: location,
-      volume_size: volumeSize,
+      ...(host ? { host } : { server_type: serverType, server_location: location, volume_size: volumeSize }),
     };
     const expectedUrl = domain ? `https://${domain}` : "";
 
@@ -192,7 +249,7 @@ Use a (sub)domain you control if you can.`);
     console.log(`\n${BOLD}Bootstrapping OCD panel${RESET}`);
     const dockerArgs = [
       "docker", "run", "--rm", "-v", `${configPath}:/config.json:ro`,
-      "-e", "OCD_AUTO_DEPLOY=/config.json", "-e", "HETZNER_API_TOKEN", imageRef,
+      "-e", "OCD_AUTO_DEPLOY=/config.json", ...(host ? [] : ["-e", "HETZNER_API_TOKEN"]), imageRef,
     ];
 
     const result = await runStreaming(dockerArgs);

@@ -1,10 +1,14 @@
 # Getting started
 
-This guide goes from an empty Hetzner project to a running app.
+This guide goes from an empty server to a running app.
 
-## 1. Create a Hetzner API token
+## 1. Choose a server
 
-In the [Hetzner Cloud console](https://console.hetzner.cloud/), create a project for
+**A server you have.** It needs Debian or Ubuntu, a public IPv4 address, and SSH
+access as root or a user with passwordless sudo. Use a server for OCD alone: OCD
+manages its firewall and disables SSH password login.
+
+**A new Hetzner server.** In the [Hetzner Cloud console](https://console.hetzner.cloud/), create a project for
 OCD, then open **Security → API tokens** and create a token with **Read & Write**
 access. Use a separate project so OCD's resources stay apart from others.
 
@@ -17,11 +21,16 @@ needed afterwards.
 ocd bootstrap --domain=panel.example.com --app-domain=apps.example.com
 ```
 
-OCD asks for anything you leave out. The token is read from `HETZNER_API_TOKEN` or
-prompted for without being shown. By default the panel gets a `cx23` server in
+To use a server you have, add `--host=<ip>`. If you plan to add more servers, also
+pass `--routing-address=<ip>`, the panel server's address on the private network
+they share; it cannot be changed later. See
+[Servers](../src/cli/skill/assets/docs/servers.md).
+
+OCD asks for anything you leave out. The Hetzner token is read from `HETZNER_API_TOKEN` or
+prompted for without being shown. By default a rented panel gets a `cx23` server in
 `nbg1` and a 10 GB volume; see `ocd bootstrap --help` to change that.
 
-While the server starts, create the DNS records at your provider:
+While the server is set up, create the DNS records at your provider:
 
 | Record | Points at |
 | --- | --- |
@@ -32,8 +41,9 @@ Bootstrap waits up to 15 minutes for the panel record. If your DNS provider offe
 a proxy, turn it off for these records. Then finish the account and passkey setup
 in the browser; the CLI logs in afterwards.
 
-If bootstrap fails, it removes the server and volume it created. It refuses to run
-when the project already has an OCD panel server.
+If bootstrap fails, it removes the server and volume it created; on your own server
+it removes the panel but leaves Docker and the firewall. It refuses to run when the
+server or Hetzner project already has an OCD panel.
 
 ### Without a domain
 
@@ -59,7 +69,7 @@ Builds run on a server of their own, separate from your apps, and are pushed to 
 OCI registry you choose:
 
 ```sh
-ocd servers create --type=cx23 --location=nbg1 --name=build-1
+ocd servers create --type=cx23 --location=nbg1 --name=build-1   # or: ocd servers add
 ocd runners install --server=build-1
 ocd registry login ghcr.io/your-name --username=your-name
 ocd source login github.com   # private repositories only
@@ -92,6 +102,6 @@ Set up [panel backups](panel-protection.md) before you rely on OCD.
 ## Remove everything
 
 Delete your apps with `ocd delete <app>` and other servers with
-`ocd servers delete <name>`. The panel cannot delete itself: remove its server,
-volume, firewall, network, and SSH key in the Hetzner console. Anything left there
-keeps being billed.
+`ocd servers delete <name>`. The panel cannot delete itself: reinstall its
+server, or remove the server, volume, network, and SSH key in the Hetzner console.
+Anything left there keeps being billed.

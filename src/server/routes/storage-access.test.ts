@@ -9,21 +9,22 @@ test("storage access fixes the prefix and rejects writes for read-only grants", 
   expect(() => authorizeObject(grant, { method: "GET", key: "a", expiresIn: 86400 })).toThrow();
 });
 
-test("grants are tied to the Hetzner Object Storage region they were issued for", async () => {
+test("grants are tied to the S3 endpoint and region they were issued for", async () => {
   const db = await import("../../shared/db.ts");
   const { secretStore } = await import("../../shared/secret-store.ts");
   const { saveStorageGrants, storageTokenHash } = await import("../../shared/object-storage.ts");
   const { handleStorageAuthorize } = await import("./storage-access.ts");
-  db.saveSetting("hetzner_s3_region", "nbg1");
-  await secretStore.set("hetzner_s3_access_key", "access");
-  await secretStore.set("hetzner_s3_secret_key", "secret");
+  db.saveSetting("s3_endpoint", "https://nbg1.your-objectstorage.com");
+  db.saveSetting("s3_region", "nbg1");
+  await secretStore.set("s3_access_key", "access");
+  await secretStore.set("s3_secret_key", "secret");
   const token = `ocds_${"a".repeat(64)}`;
   saveStorageGrants([{ id: "grant", app: "one", reader: "one", endpoint: "https://nbg1.your-objectstorage.com", region: "nbg1", bucket: "shared-bucket", prefix: "app/", methods: ["GET"], tokenHash: storageTokenHash(token), createdAt: "now" }]);
   const request = () => new Request("https://panel.example/api/storage/authorize", { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ method: "GET", key: "image.jpg" }) });
   const response = await handleStorageAuthorize(request());
   expect(response.status).toBe(200);
   expect(new URL((await response.json()).url).host).toContain("nbg1.your-objectstorage.com");
-  db.saveSetting("hetzner_s3_region", "fsn1");
+  db.saveSetting("s3_region", "fsn1");
   expect((await handleStorageAuthorize(request())).status).toBe(409);
 });
 

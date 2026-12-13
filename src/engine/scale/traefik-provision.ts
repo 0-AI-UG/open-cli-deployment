@@ -5,7 +5,7 @@
 // install, caching); traefik-render.ts owns the dynamic config.
 //
 // Traefik runs on the PANEL server ONLY (systemd unit `ocd-traefik`). Workers
-// run no Traefik — cloud-init no longer installs it there, and the reconciler
+// run no Traefik — server setup does not install it, and the reconciler
 // stops+disables any stray instance. The static config:
 //
 //   web / websecure   — :80/:443 public ingress (public app domains, managed

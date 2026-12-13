@@ -112,7 +112,7 @@ export function BucketDetailPage({ bucketName }: { bucketName: string }) {
         backLabel="Back to resources"
         eyebrow="S3 bucket"
         title={detail.name}
-        meta={<><span>Hetzner Object Storage</span><span className="font-mono text-xs">{detail.region}</span></>}
+        meta={<><span>Object storage</span><span className="font-mono text-xs">{detail.region}</span></>}
       />
 
       <Card>

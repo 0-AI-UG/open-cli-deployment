@@ -8,7 +8,7 @@
 // suite would replace `host-mounts.ts` etc. for every test in the process.
 // Run with:  RUN_ENGINE_INTEGRATION=1 bun test src/engine/recovery.integration.test.ts
 
-import { useTempDataDir, makeFakeComputeProvider, randomSuffix } from "../shared/test-helpers.ts";
+import { useTempDataDir, makeFakeHetzner, randomSuffix } from "../shared/test-helpers.ts";
 
 import { describe, test, expect, mock, beforeEach } from "bun:test";
 
@@ -19,8 +19,8 @@ if (RUN) useTempDataDir();
 
 // ---- Provider + remote stubs (must register before importing ops) ----------
 
-const compute = makeFakeComputeProvider();
-if (RUN) mock.module("../shared/hetzner/index.ts", () => ({
+const compute = makeFakeHetzner();
+if (RUN) mock.module("./hetzner/index.ts", () => ({
   hetzner: compute,
 }));
 

@@ -26,9 +26,7 @@ export function __resetBindImplForTest() {
 
 export type SingleReplicaTarget = {
   serverId: number;
-  providerServerId: string;
   serverIp: string;
-  serverLocation: string;
   /** "" when the server has no captured host key. */
   hostKey: string;
   appName: string;
@@ -57,9 +55,7 @@ export function loadSingleReplicaTarget(
   if (!server) throw new Error("Server not found");
   return {
     serverId: server.id,
-    providerServerId: server.provider_id,
     serverIp: server.ipv4,
-    serverLocation: server.location,
     hostKey: server.ssh_host_key || "",
     appName: app.name,
   };

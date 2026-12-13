@@ -2,7 +2,7 @@
 
 # Open CLI Deployment
 
-**Deploy containers to your own Hetzner Cloud servers with one command.**
+**Deploy containers to your own servers with one command.**
 
 [![CI](https://github.com/0-AI-UG/open-cli-deployment/actions/workflows/ci.yml/badge.svg)](https://github.com/0-AI-UG/open-cli-deployment/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/0-AI-UG/open-cli-deployment)](https://github.com/0-AI-UG/open-cli-deployment/releases/latest)
@@ -23,8 +23,8 @@ shows what is running; the `ocd` CLI changes it.
 
 ## Features
 
-- **Your infrastructure.** OCD manages servers, private networking, firewalls, and
-  volumes in your own Hetzner Cloud project.
+- **Your infrastructure.** Use Debian or Ubuntu servers from any provider or your
+  own hardware, or let OCD rent them in your Hetzner Cloud project.
 - **Build from Git or use any image.** Dockerfiles build on your own build server;
   prebuilt images from any OCI registry need no build setup.
 - **Configuration in your repository.** One manifest per app, or a stack manifest
@@ -40,7 +40,7 @@ shows what is running; the `ocd` CLI changes it.
 
 | | |
 | --- | --- |
-| **Hetzner Cloud** | An account and an API token with read and write access. OCD runs on Hetzner Cloud only. |
+| **A server** | Debian or Ubuntu with root SSH access, or a Hetzner Cloud API token with read and write access so OCD can rent one. |
 | **A domain** | A hostname for the panel, such as `panel.example.com`, at any DNS provider. |
 | **Your machine** | macOS or Linux (x64 or arm64). Docker is needed once, for `ocd bootstrap`. |
 
@@ -55,11 +55,12 @@ curl -fsSL https://github.com/0-AI-UG/open-cli-deployment/releases/latest/downlo
 **2. Create your panel**
 
 ```sh
-ocd bootstrap --domain=panel.example.com
+ocd bootstrap --host=203.0.113.10 --domain=panel.example.com   # on a server you have
+ocd bootstrap --domain=panel.example.com                       # on a new Hetzner server
 ```
 
-This creates one server and one volume in your Hetzner project, which Hetzner bills
-to you. When the server has an IP address, OCD prints the DNS record to create and
+The second form creates one server and one volume, which Hetzner bills to you. OCD
+prints the DNS record to create and
 waits for it. It then opens the browser so you can create your account and passkey,
 and logs the CLI in.
 
@@ -119,7 +120,7 @@ field.
           │
           ▼
  ┌─────────────────┐   build    ┌──────────────┐   pull by digest   ┌──────────────────┐
- │   OCD panel     │ ─────────▶ │ OCI registry │ ─────────────────▶ │ Hetzner servers  │
+ │   OCD panel     │ ─────────▶ │ OCI registry │ ─────────────────▶ │   Your servers   │
  │ desired state,  │  BuildKit  └──────────────┘                    │ Docker + Traefik │
  │ secrets, history│ ──────────── reconcile over SSH ─────────────▶ │ private network  │
  └─────────────────┘                                                └──────────────────┘

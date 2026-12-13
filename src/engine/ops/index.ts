@@ -6,6 +6,7 @@ import "./redeploy.ts";
 import "./destroy-app.ts";
 import "./move.ts";
 import "./provision-server.ts";
+import "./add-server.ts";
 import "./destroy-server.ts";
 import "./cascade-redeploy.ts";
 import "./deploy-stack.ts";

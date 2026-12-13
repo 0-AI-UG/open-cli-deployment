@@ -16,7 +16,7 @@ import {
   XCircle,
   type LucideIcon,
 } from "lucide-react";
-import { HetznerIcon, type BrandIcon } from "./brand-icons";
+import { type BrandIcon } from "./brand-icons";
 
 // Desktop header navigation, built like Cloudflare's: plain links and menu
 // triggers in a centered row, and one shared panel under the header. Moving
@@ -47,7 +47,7 @@ const MENUS: Menu[] = [
     width: 700,
     columns: [
       { title: "Compute", links: [
-        { label: "Servers", description: "Hetzner machines, load and pricing", href: "#/resources" },
+        { label: "Servers", description: "Machines, load and pricing", href: "#/resources" },
       ] },
       { title: "Storage", links: [
         { label: "Volumes", description: "Persistent disks attached to apps", href: "#/resources?section=volumes" },
@@ -84,7 +84,7 @@ const MENUS: Menu[] = [
     width: 760,
     columns: [
       { links: [
-        { label: "Hetzner and domain", description: "API token, Object Storage and app domain", href: "#/settings", icon: HetznerIcon },
+        { label: "Infrastructure", description: "Object storage, app domain and Hetzner", href: "#/settings", icon: Server },
         { label: "Build", description: "Git connections, registries and workers", href: "#/settings?section=build", icon: Boxes },
       ] },
       { links: [

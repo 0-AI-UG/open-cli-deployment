@@ -119,7 +119,6 @@ export type ServerData = {
   ci_runner?: boolean;
   replica_count?: number;
   monthly_eur?: number;
-  provider_id?: string | number;
   apps: AppData[];
 };
 
@@ -175,13 +174,11 @@ export type ResourceServer = {
   location: string;
   cpu_percent: number | null;
   memory_percent: number | null;
-  cpu_cores: number | null;
   disk_used_gb: number | null;
   disk_total_gb: number | null;
   disk_free_gb: number | null;
   replica_count: number;
   monthly_eur?: number;
-  provider_id: string;
   routing_address: string;
 };
 

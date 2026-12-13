@@ -128,7 +128,7 @@ export function VolumeDetailPage({ volumeId }: { volumeId: string }) {
         title={detail.name}
         meta={<>
           {detail.attached ? <Badge tone="success">Attached</Badge> : <Badge>Not attached</Badge>}
-          <span>{local ? "Server-local directory" : "Hetzner block volume"}</span>
+          <span>{local ? "Server-local directory" : "Block volume"}</span>
           {detail.location && <span className="font-mono text-xs">{detail.location}</span>}
         </>}
       />

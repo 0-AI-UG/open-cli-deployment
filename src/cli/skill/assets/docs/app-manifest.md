@@ -145,10 +145,9 @@ changes how the app runs:
   its ports on the server itself and nothing is published through Docker, so
   large UDP ranges cost nothing extra. The app's private name
   `<app>.ocd.internal` still reaches it on `container_port`.
-- OCD opens exactly the declared ports to the internet, on IPv4 and IPv6, in a
-  firewall of that server's own (`ocd-public-ports-<server id>` in Hetzner
-  Cloud), and closes them when the entry, the app, or the server's placement
-  goes away. Every other port stays closed by the fleet firewall.
+- OCD opens exactly the declared ports to the internet, on IPv4 and IPv6, in
+  that server's firewall, and closes them when the entry, the app, or the server's placement
+  goes away. Every other port stays closed.
 - Each placed server runs exactly one replica (`placement` values of `1`); a
   port can be held by one app per server, and a deploy that overlaps another
   app's ports on a shared server fails before anything changes.
@@ -168,7 +167,7 @@ manifest's ports against the apps already placed on its servers.
 ## Object storage bindings
 
 `storage` maps binding names to `{ bucket, prefix, permissions, generation? }` in
-OCD's Hetzner Object Storage account. Permissions are `read`
+OCD's object storage connection. Permissions are `read`
 (GET/HEAD), `write` (PUT), `delete`, and `list`. Prefix is explicit: use `""` for
 bucket root or a relative prefix ending in `/`. Bucket creation is separate.
 

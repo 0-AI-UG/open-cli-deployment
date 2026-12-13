@@ -15,12 +15,12 @@ scheduling; OCD does not back up application data or schedule application jobs.
 
 ## Enable backups
 
-1. Configure Hetzner Object Storage in **Settings → Hetzner**.
+1. Configure object storage in **Settings → Infrastructure**.
 2. Enter an existing bucket in **Panel backups**. Use a dedicated prefix per panel
    (default `ocd-panel`). The credentials need GetObject, PutObject, and DeleteObject
    access to that prefix. Bucket creation remains in the object-storage controls.
 3. Create and download the recovery key. Save it **outside the panel**, together
-   with the Hetzner Object Storage region, bucket, and independent access
+   with the object storage endpoint, region, bucket, and independent access
    credentials.
 4. Enable daily backups and save. The first backup runs on the next engine tick.
 
@@ -33,7 +33,7 @@ A failed scheduled backup retries after an hour; there is no catch-up burst.
 Each `.ocdb` object contains a consistent SQLite `VACUUM INTO` snapshot, its
 checksum, SSH directory files, the panel's credential encryption/JWT secret,
 creation time, schema version, and recorded panel image. Configuration and
-Hetzner credentials stored in SQLite are included. Build caches, app volumes,
+Infrastructure credentials stored in SQLite are included. Build caches, app volumes,
 container images, application databases, external DNS, and infrastructure are
 not included. Keep the panel image available in your registry.
 

@@ -13,12 +13,13 @@ import {
   validateBucketName,
   getS3Credentials,
   type S3Credentials,
-} from "../object-storage/s3.ts";
+} from "./s3.ts";
 
 beforeEach(async () => {
-  await secretStore.delete("hetzner_s3_access_key");
-  await secretStore.delete("hetzner_s3_secret_key");
-  saveSetting("hetzner_s3_region", "");
+  await secretStore.delete("s3_access_key");
+  await secretStore.delete("s3_secret_key");
+  saveSetting("s3_endpoint", "");
+  saveSetting("s3_region", "");
 });
 
 const credentials: S3Credentials = {
@@ -95,23 +96,13 @@ describe("S3 bucket behavior", () => {
   });
 });
 
-describe("Hetzner Object Storage credentials", () => {
-  test("derives the endpoint from the configured region", async () => {
-    saveSetting("hetzner_s3_region", "fsn1");
-    await secretStore.set("hetzner_s3_access_key", credentials.accessKey);
-    await secretStore.set("hetzner_s3_secret_key", credentials.secretKey);
-    expect(await getS3Credentials()).toEqual(credentials);
-  });
-
-  test("defaults to fsn1 when no region is stored", async () => {
-    await secretStore.set("hetzner_s3_access_key", credentials.accessKey);
-    await secretStore.set("hetzner_s3_secret_key", credentials.secretKey);
-    expect((await getS3Credentials())?.endpoint).toBe("https://fsn1.your-objectstorage.com");
-  });
-
-  test("returns null until both keys are configured", async () => {
-    expect(await getS3Credentials()).toBeNull();
-    await secretStore.set("hetzner_s3_access_key", credentials.accessKey);
-    expect(await getS3Credentials()).toBeNull();
-  });
+test("credentials need an endpoint, a region and both keys", async () => {
+  await secretStore.set("s3_access_key", credentials.accessKey);
+  await secretStore.set("s3_secret_key", credentials.secretKey);
+  saveSetting("s3_region", "fsn1");
+  expect(await getS3Credentials()).toBeNull();
+  saveSetting("s3_endpoint", credentials.endpoint);
+  expect(await getS3Credentials()).toEqual(credentials);
+  await secretStore.delete("s3_secret_key");
+  expect(await getS3Credentials()).toBeNull();
 });

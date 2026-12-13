@@ -14,7 +14,7 @@ Guides for running and operating OCD.
 
 ## Infrastructure and operations
 
-- [Hetzner infrastructure](../src/cli/skill/assets/docs/hetzner-infrastructure.md)
+- [Servers](../src/cli/skill/assets/docs/servers.md)
 - [Build workers and webhooks](../src/cli/skill/assets/docs/build-workers-and-webhooks.md)
 - [Networking and ingress](../src/cli/skill/assets/docs/networking-and-ingress.md)
 - [Scaling, storage, and placement](../src/cli/skill/assets/docs/scaling-storage-and-placement.md)
@@ -25,7 +25,7 @@ Guides for running and operating OCD.
 
 ## Focused guides
 
-- [Hetzner Object Storage](object-storage.md)
+- [Object storage](object-storage.md)
 - [Panel backups and alerts](panel-protection.md)
 - [Build worker operations](build-workers.md)
 - [GitHub Actions CI runners](../src/cli/skill/assets/docs/ci-runners.md)

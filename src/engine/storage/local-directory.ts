@@ -22,13 +22,20 @@ export const localDirectoryStorage: StorageDriver = {
   id: "local-directory",
   name: "Server-local directory",
   portable: false,
+  listable: false,
+
+  supports: () => true,
+
+  attachError(volume, server) {
+    return parse(volume.id).serverId === server.id ? null : `volume ${volume.id} lives on the disk of another server`;
+  },
 
   async create({ server, name, sizeGb }) {
     if (!/^[a-z0-9][a-z0-9-]{0,127}$/.test(name)) throw new Error(`Invalid local volume name: ${name}`);
     const id = `local:${server.id}:${name}`;
     const { hostPath } = parse(id);
     await exec(server, `install -d -m 0750 -- ${JSON.stringify(hostPath)}`);
-    return { id, name, sizeGb, location: `server:${server.id}`, attachedServerId: String(server.id), hostPath };
+    return { id, name, sizeGb, location: `server:${server.id}`, attachment: { serverId: server.id, label: server.name }, hostPath };
   },
 
   async inspect(volumeId, server) {
@@ -41,14 +48,13 @@ export const localDirectoryStorage: StorageDriver = {
       name: parsed.name,
       sizeGb: 0,
       location: `server:${resolved.id}`,
-      attachedServerId: String(resolved.id),
+      attachment: { serverId: resolved.id, label: resolved.name },
       hostPath: parsed.hostPath,
     };
   },
 
   async list() {
-    // Local volumes are inventoried from OCD's database because every server
-    // has an independent filesystem and no Hetzner API inventory.
+    // Local volumes are inventoried from OCD's database: no API lists them.
     return [];
   },
 

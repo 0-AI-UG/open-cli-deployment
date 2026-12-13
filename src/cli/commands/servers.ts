@@ -2,13 +2,13 @@ import { storageUsage, type StorageMount } from "../../shared/storage-display.ts
 import { del, get, post } from "../api.ts";
 import { followOp } from "../ops.ts";
 import { webConfirm, withWebConfirmation } from "../confirm.ts";
-import { BOLD, DIM, GREEN, RED, RESET, colorStatus, table } from "../format.ts";
+import { BOLD, DIM, GREEN, RED, RESET, YELLOW, colorStatus, table } from "../format.ts";
 import { parseCliArgs, positiveIntegerFlag } from "../args.ts";
+import { authorizeHost, isPrivateAddress } from "../host-access.ts";
 
 interface Server {
   id: number;
   name: string;
-  provider_id: string;
   routing_address?: string;
   ipv4: string;
   type: string;
@@ -81,8 +81,8 @@ async function listServers(): Promise<void> {
       String(s.id),
       s.name,
       s.ipv4,
-      s.type,
-      s.location,
+      s.type || "-",
+      s.location || "-",
       s.apps?.map((a) => a.name).join(", ") || "-",
     ]),
   );
@@ -94,8 +94,7 @@ async function resolveServer(ref: string): Promise<Server> {
     ? list.find((server) => server.id === Number(ref))
     : list.find((server) =>
         server.name.toLowerCase() === ref.toLowerCase() ||
-        server.ipv4 === ref ||
-        server.provider_id === ref
+        server.ipv4 === ref
       );
   if (found) return found;
   console.error(`${RED}Server not found: ${ref}${RESET}`);
@@ -120,7 +119,6 @@ async function showServer(ref: string, diagnosticsOnly = false, storage = false)
   const detail = await get<ServerDetail>(`/api/resources/servers/${server.id}`);
   const host = detail.host;
   console.log(`${BOLD}${detail.name}${RESET}  ${colorStatus(detail.status)}  ${DIM}#${detail.id}${RESET}`);
-  console.log(`${DIM}Hetzner ID:${RESET} ${detail.provider_id || "-"}`);
   console.log(`${DIM}Network:${RESET} ${detail.ipv4}${detail.routing_address ? ` / ${detail.routing_address}` : ""}`);
   console.log(`${DIM}Usage:${RESET} CPU ${fmtPct(detail.cpu_percent)}  memory ${fmtPct(detail.memory_percent)}  disk ${detail.disk_free_gb ?? "-"}/${detail.disk_total_gb ?? "-"} GB free`);
   console.log(`${DIM}Cost:${RESET} ${detail.monthly_eur == null ? "-" : `${detail.currency} ${detail.monthly_eur.toFixed(2)}/month`}`);
@@ -175,6 +173,33 @@ async function createServer(args: string[]): Promise<void> {
   console.log(`${GREEN}Server provisioned.${RESET}`);
 }
 
+async function addServer(args: string[]): Promise<void> {
+  const { flags, positionals } = parseCliArgs(args, {
+    "routing-address": { type: "string" }, name: { type: "string" }, user: { type: "string" },
+  }, { maxPositionals: 1 });
+  const ip = positionals[0];
+  if (!ip) throw new Error("Usage: ocd servers add <ip> --routing-address=<ip> [--name=<name>] [--user=root]");
+  const { public_key } = await get<{ public_key: string }>("/api/servers/access-key");
+  const host = await authorizeHost(ip, String(flags.user || "root"), public_key);
+  const routingAddress = String(flags["routing-address"] || "");
+  if (!host.addresses.includes(routingAddress)) {
+    throw new Error(
+      `${routingAddress ? `${routingAddress} is not an address of this server` : "--routing-address is required: the address your other servers reach this one at"}. ` +
+        `It has: ${host.addresses.join(", ")}`,
+    );
+  }
+  if (!isPrivateAddress(routingAddress)) {
+    console.log(`${YELLOW}${routingAddress} is a public address:${RESET} traffic between your servers will cross the internet unencrypted.`);
+  }
+  const body = {
+    name: String(flags.name || host.hostname), ipv4: ip, routingAddress, sshHostKey: host.sshHostKey,
+  };
+  const { op_id } = await withWebConfirmation((headers) => post<{ op_id: number }>("/api/servers", body, headers));
+  const result = await followOp(op_id);
+  if (!result.ok) throw new Error(result.error || "Adding the server failed");
+  console.log(`${GREEN}Server ${body.name} added.${RESET}`);
+}
+
 async function deleteServer(args: string[]): Promise<void> {
   if (args.includes("--yes") || args.includes("-y")) {
     throw new Error("--yes has been removed; approve server deletion in the web UI");
@@ -197,7 +222,7 @@ async function deleteServer(args: string[]): Promise<void> {
     const op = await followOp(result.op_id);
     if (!op.ok) throw new Error(op.error || "Server deletion failed");
   }
-  console.log(`${GREEN}Server deleted.${RESET}`);
+  console.log(`${GREEN}Server removed.${RESET}`);
 }
 
 function valueFlag(args: string[], name: string): string | undefined {
@@ -234,9 +259,11 @@ ${BOLD}Commands:${RESET}
   ls                              List servers
   show <name|id>                  Detail, workloads and host diagnostics
   diagnose <name|id>              Host diagnostics
-  create --type=X --location=X    Provision a server
-  delete <name|id>                Destroy a Hetzner server
-  refresh                         Refresh Hetzner server inventory
+  add <ip> --routing-address=<ip> [--name=X] [--user=root]
+                                  Add a Debian or Ubuntu server you already have
+  create --type=X --location=X    Rent a new server from Hetzner
+  delete <name|id>                Delete a rented server, or release your own
+  refresh                         Reload the server list
   metrics [name|id] [--since=N]   Server metric history`);
 }
 
@@ -256,6 +283,8 @@ export async function servers(args: string[] = []): Promise<void> {
     case "diagnostics":
       if (!rest[0]) throw new Error("Usage: ocd servers diagnose <name|id>");
       return showServer(rest[0], true);
+    case "add":
+      return addServer(rest);
     case "create":
       return createServer(rest);
     case "delete":

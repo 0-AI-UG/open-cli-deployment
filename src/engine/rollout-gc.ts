@@ -1,7 +1,7 @@
 import * as db from "../shared/db.ts";
 import { serverGcProtections } from "../shared/gc-protection.ts";
 import { garbageCollectServer } from "../shared/remote/index.ts";
-import { assertRolloutDiskSpace } from "./hetzner/build.ts";
+import { assertRolloutDiskSpace } from "./host/build.ts";
 
 type Server = NonNullable<ReturnType<typeof db.getServer>>;
 type Dependencies = {

@@ -2,7 +2,7 @@ import { get } from "./api.ts";
 
 export type DeployReadiness = {
   ready: boolean;
-  hetzner: { status: string; configured: boolean };
+  servers: { status: string; ready: number; total: number };
   worker: { status: string; online: number; total: number };
   registry: { status: string; configured: boolean; scope: string; username: string; covers_target: boolean | null };
   source: { status: string; configured: boolean; host: string; covers_repository: boolean | null };

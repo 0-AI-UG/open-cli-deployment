@@ -106,7 +106,7 @@ When a build is waiting, check in this order:
 6. the pushed commit is still the configured branch head for webhook builds.
 
 Removing a worker releases the server so apps can be placed on it again; it does not
-delete the Hetzner server. Treat all workers as trusted production hosts:
+delete the server. Treat all workers as trusted production hosts:
 repository Dockerfiles execute code and receive scoped push credentials during
 their operation.
 

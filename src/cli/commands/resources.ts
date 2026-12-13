@@ -4,7 +4,7 @@ import { BOLD, DIM, GREEN, RED, RESET, table } from "../format.ts";
 import { webConfirm } from "../confirm.ts";
 
 type ResourceServer = {
-  id: number; name: string; provider_id: string; type: string; location: string;
+  id: number; name: string; type: string; location: string;
   status: string; replica_count: number; disk_free_gb: number | null;
   disk_total_gb: number | null; monthly_eur: number | null;
 };
@@ -77,7 +77,7 @@ async function listResources(): Promise<void> {
   );
   console.log(`\n${BOLD}Buckets${RESET}`);
   if (!data.s3_configured) {
-    console.log(`${DIM}Hetzner Object Storage is not configured. Add its credentials in Settings → Hetzner.${RESET}`);
+    console.log(`${DIM}Object storage is not configured. Add its S3 credentials in Settings.${RESET}`);
   } else if (data.s3_error) {
     console.log(`${RED}${data.s3_error}${RESET}`);
   } else {
@@ -125,7 +125,7 @@ function bucketUsage(): void {
   console.error(`${BOLD}Usage:${RESET} ocd buckets <command>
 
 ${BOLD}Commands:${RESET}
-  list                      List Hetzner Object Storage buckets
+  list                      List S3 buckets
   create <name>             Create a private bucket (browser approval)
   delete <name>             Delete an empty bucket (browser approval)`);
 }
@@ -134,7 +134,7 @@ export async function buckets(args: string[] = []): Promise<void> {
   const sub = args[0] || "list";
   if (["help", "--help", "-h"].includes(sub)) return bucketUsage();
   const data = await get<{ configured: boolean; buckets: ResourceBucket[] }>("/api/resources/buckets");
-  if (!data.configured) throw new Error("Hetzner Object Storage is not configured; add its credentials in Settings → Hetzner");
+  if (!data.configured) throw new Error("Object storage is not configured; add its S3 credentials in Settings");
   if (sub === "list" || sub === "ls") {
     table(
       ["NAME", "REGION", "CREATED", "ENDPOINT"],
@@ -204,7 +204,7 @@ async function deleteResource(args: string[]): Promise<void> {
     headers = { "X-OCD-Confirmation": confirmation };
   } else {
     const inventory = await get<ResourceInventory>("/api/resources");
-    const server = inventory.servers.find((row) => row.provider_id === id || String(row.id) === id);
+    const server = inventory.servers.find((row) => String(row.id) === id);
     if (!server) throw new Error(`Server not found: ${id}`);
     const confirmation = await webConfirm("delete_server", "server", server.id);
     if (!confirmation) return;
@@ -322,7 +322,7 @@ ${BOLD}Commands:${RESET}
   ls                              Inventory and estimated monthly cost
   volume <provider-id>            Volume detail
   volumes <command>               Volume inspection, files, and deletion
-  buckets <command>               Hetzner Object Storage bucket management
+  buckets <command>               S3 bucket management
   delete <server|volume> <id>     Delete a provider resource or disconnect an external server`);
 }
 

@@ -4,7 +4,7 @@ import path from "path";
 import { SSH_DIR } from "../../shared/paths.ts";
 
 function log(context: string, ...args: unknown[]) {
-  console.log(`[${new Date().toISOString()}] [hetzner:${context}]`, ...args);
+  console.log(`[${new Date().toISOString()}] [host:${context}]`, ...args);
 }
 
 const sshDir = SSH_DIR;
@@ -30,38 +30,16 @@ export async function getOrCreateLocalKeyPair(): Promise<{ publicKey: string; pr
   return { publicKey, privateKeyPath: keyPath };
 }
 
-export function getSshKeyPath(): string {
-  return path.join(sshDir, "id_ed25519");
+/** Use an existing keypair instead of generating one. */
+export function installLocalKeyPair(privateKey: string, publicKey: string): void {
+  mkdirSync(sshDir, { recursive: true });
+  const keyPath = path.join(sshDir, "id_ed25519");
+  writeFileSync(keyPath, `${privateKey.trim()}\n`, { mode: 0o600 });
+  writeFileSync(`${keyPath}.pub`, `${publicKey.trim()}\n`);
 }
 
-export async function ensureSshKey(name: string) {
-  const { hetznerApi } = await import("./api.ts");
-  log("ssh-key", `Ensuring SSH key "${name}" exists...`);
-  const { publicKey, privateKeyPath } = await getOrCreateLocalKeyPair();
-
-  type SshKey = { id: number; name: string; public_key: string; fingerprint: string };
-  const existing = await hetznerApi(`/ssh_keys?name=${name}`) as unknown as { ssh_keys: SshKey[] };
-  if (existing.ssh_keys.length > 0) {
-    const remote = existing.ssh_keys[0];
-    const remoteFingerprint = remote.public_key?.trim().split(/\s+/).slice(0, 2).join(" ");
-    const localFingerprint = publicKey.trim().split(/\s+/).slice(0, 2).join(" ");
-    if (remoteFingerprint === localFingerprint) {
-      log("ssh-key", `Found existing SSH key on Hetzner: id=${remote.id} (matches local)`);
-      return { ...remote, privateKeyPath };
-    }
-    // Local key differs from Hetzner — replace it
-    log("ssh-key", `Local key differs from Hetzner key id=${remote.id}, replacing...`);
-    await hetznerApi(`/ssh_keys/${remote.id}`, { method: "DELETE" });
-    log("ssh-key", `Deleted stale SSH key id=${remote.id}`);
-  }
-
-  log("ssh-key", "Uploading SSH key to Hetzner...");
-  const data = await hetznerApi("/ssh_keys", {
-    method: "POST",
-    body: JSON.stringify({ name, public_key: publicKey }),
-  }) as unknown as { ssh_key: SshKey };
-  log("ssh-key", `SSH key uploaded: id=${data.ssh_key.id}`);
-  return { ...data.ssh_key, privateKeyPath };
+export function getSshKeyPath(): string {
+  return path.join(sshDir, "id_ed25519");
 }
 
 /**
@@ -315,38 +293,15 @@ export async function captureHostKey(ip: string): Promise<string> {
   return hostKey;
 }
 
-export async function waitForServer(
-  ip: string,
-  maxAttempts = 30,
-  onStatus?: (msg: string) => void,
-) {
-  log("wait", `Polling ${ip} for provisioning (max ${maxAttempts} attempts, 10s interval)...`);
-  for (let i = 0; i < maxAttempts; i++) {
-    const elapsed = i * 10;
-    try {
-      log("wait", `Attempt ${i + 1}/${maxAttempts}...`);
-      const result = await sshExec(ip, "test -f /root/.provisioned && echo ok");
-      if (result.stdout.trim() === "ok") {
-        log("wait", `Server ${ip} ready after ${i + 1} attempts`);
-        onStatus?.("Server ready");
-        return true;
-      }
-      // SSH works but cloud-init still running — check what's happening
-      const ps = await sshExec(ip, "ps -eo comm= | grep -E 'apt|dpkg|curl|docker|traefik|cloud-init' | head -1");
-      const running = ps.stdout.trim();
-      const detail = running ? `installing ${running}` : "finishing setup";
-      log("wait", `Not ready yet — ${detail}`);
-      onStatus?.(`Provisioning... ${detail} (${elapsed}s)`);
-    } catch (err) {
-      log("wait", `Attempt ${i + 1} error: ${err instanceof Error ? err.message : err}`);
-      onStatus?.(`Waiting for SSH... (${elapsed}s)`);
-    }
-    await Bun.sleep(10_000);
+/** Wait until a booting server accepts SSH logins (up to 5 minutes). */
+export async function waitForSsh(ip: string, onStatus?: (msg: string) => void): Promise<void> {
+  let lastError = "";
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const result = await sshExec(ip, "true");
+    if (result.exitCode === 0) return;
+    lastError = result.stderr.trim();
+    if (attempt % 6 === 0) onStatus?.(`Waiting for SSH on ${ip}...`);
+    await Bun.sleep(5_000);
   }
-  // Grab diagnostics before throwing
-  try {
-    const diag = await sshExec(ip, "cat /var/log/cloud-init-deploy.log | tail -30 2>/dev/null; echo '---'; cloud-init status 2>/dev/null");
-    log("wait", `Timeout diagnostics:\n${diag.stdout}\n${diag.stderr}`);
-  } catch { /* best-effort diagnostics — SSH may not be available yet */ }
-  throw new Error("Server provisioning timed out — cloud-init may still be running. Check server logs and try again.");
+  throw new Error(`${ip} did not accept SSH within 5 minutes: ${lastError}`);
 }

@@ -48,7 +48,7 @@ export type ServerAccess = {
 
 // Same addressing rule as traefik-manager: only `ready` servers — SSHing a
 // creating/provisioning box is a guaranteed failure (the first post-ready
-// converge installs the proxy; cloud-init doesn't) and a destroying one is gone.
+// converge installs the proxy; server setup doesn't) and a destroying one is gone.
 function getAllServerAccess(): ServerAccess[] {
   return db
     .getServers()

@@ -1,7 +1,7 @@
 import { assertSafeHostPath } from "../../shared/validate.ts";
 
 export function log(context: string, ...args: unknown[]) {
-  console.log(`[${new Date().toISOString()}] [hetzner:${context}]`, ...args);
+  console.log(`[${new Date().toISOString()}] [host:${context}]`, ...args);
 }
 
 // Wrap a shell command so it runs as the unprivileged `deploy` user (the uid

@@ -1,5 +1,5 @@
 import * as db from "../shared/db.ts";
-import { getHetznerToken, secretStore } from "../shared/secret-store.ts";
+import { secretStore } from "../shared/secret-store.ts";
 import { probeBuildWorker } from "./build-worker.ts";
 import { imageMatchesRegistryScope } from "./registry-config.ts";
 import { repositoryHost } from "./source-config.ts";
@@ -7,7 +7,7 @@ import { repositoryHost } from "./source-config.ts";
 export type ReadinessStatus = "ready" | "warning" | "blocked";
 export type DeployReadiness = {
   ready: boolean;
-  hetzner: { status: ReadinessStatus; configured: boolean };
+  servers: { status: ReadinessStatus; ready: number; total: number };
   worker: {
     status: ReadinessStatus;
     online: number;
@@ -35,7 +35,8 @@ export async function inspectDeployReadiness(input: {
 } = {}): Promise<DeployReadiness> {
   const buildDelivery = !!input.repository;
   const settings = db.getSettings();
-  const hetznerConfigured = !!await getHetznerToken().catch(() => "");
+  const servers = db.getServers();
+  const readyServers = servers.filter((server) => server.status === "ready").length;
   const workers = buildDelivery ? db.getBuildWorkers() : [];
   let online = 0;
   for (const worker of workers) {
@@ -65,8 +66,12 @@ export async function inspectDeployReadiness(input: {
   if (coversRepository === false && sourceConfigured) actions.push({ command: "ocd source login", label: "Reconnect private source access for this repository host" });
 
   return {
-    ready: !buildDelivery || (online > 0 && registryConfigured && coversTarget !== false),
-    hetzner: { status: hetznerConfigured ? "ready" : "warning", configured: hetznerConfigured },
+    ready: readyServers > 0 && (!buildDelivery || (online > 0 && registryConfigured && coversTarget !== false)),
+    servers: {
+      status: readyServers === 0 ? "blocked" : readyServers < servers.length ? "warning" : "ready",
+      ready: readyServers,
+      total: servers.length,
+    },
     worker: {
       status: !buildDelivery ? "ready" : online ? "ready" : "blocked",
       online,

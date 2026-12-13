@@ -18,7 +18,7 @@ const RUN = process.env.RUN_INTEGRATION === "1" && !!process.env.HCLOUD_TOKEN;
 // Dynamic import so the heavy Hetzner module isn't loaded in CI when skipped.
 async function loadHetzner() {
   await secretStore.set("hetzner_api_token", process.env.HCLOUD_TOKEN!);
-  const mod = await import("../shared/hetzner/index.ts");
+  const mod = await import("../engine/hetzner/index.ts");
   return mod.hetzner;
 }
 
@@ -28,8 +28,6 @@ type Ctx = {
   hetzner: Awaited<ReturnType<typeof loadHetzner>>;
   sshKeyName: string;
   sshKeyId: string;
-  firewallId: string;
-  networkId: string;
   serverId: string;
   serverIp: string;
   volumeId: string;
@@ -56,22 +54,13 @@ d("hetzner integration (requires RUN_INTEGRATION=1 + HCLOUD_TOKEN)", () => {
     const sshKeyName = `ocd-itest-${tag}`;
     const sshKey = await hetzner.ensureSshKey(sshKeyName, TEST_SSH_PUBLIC_KEY);
 
-    // 2. Firewall (shared project resource — ensureFirewall returns existing).
-    const firewallId = await hetzner.ensureFirewall();
-
-    // 3. Private network (shared).
-    const netOut = await hetzner.networks.ensure();
-
-    // 4. Server.
+    // 2. Server, attached to the shared private network.
     const serverName = `ocd-itest-${tag}`;
     const server = await hetzner.createServer({
       name: serverName,
       serverType: SERVER_TYPE,
       location: LOCATION,
       sshKeyName: sshKey.name,
-      firewallId,
-      userData: "#cloud-config\n{}\n",
-      networkId: netOut.id,
     });
     await hetzner.waitForRunning(server.providerId);
 
@@ -80,8 +69,6 @@ d("hetzner integration (requires RUN_INTEGRATION=1 + HCLOUD_TOKEN)", () => {
       hetzner,
       sshKeyName: sshKey.name,
       sshKeyId: sshKey.id,
-      firewallId,
-      networkId: netOut.id,
       serverId: server.providerId,
       serverIp: server.ipv4,
       volumeId: "",
@@ -98,7 +85,7 @@ d("hetzner integration (requires RUN_INTEGRATION=1 + HCLOUD_TOKEN)", () => {
       try { await hetzner.volumes.delete(volumeId); } catch (e) { console.warn(`[itest] volume delete failed: ${e}`); }
     }
     try { await hetzner.deleteServer(serverId); } catch (e) { console.warn(`[itest] server delete failed: ${e}`); }
-    // Delete the per-suite SSH key (firewall + network are project-shared — leave them).
+    // Delete the per-suite SSH key (the network is project-shared — leave it).
     try {
       const { hetznerApi } = await import("../engine/hetzner/api.ts");
       const list = await hetznerApi(`/ssh_keys?name=${encodeURIComponent(sshKeyName)}`) as any;
@@ -117,19 +104,6 @@ d("hetzner integration (requires RUN_INTEGRATION=1 + HCLOUD_TOKEN)", () => {
     await expect(ctx!.hetzner.verifyToken("bad-token")).rejects.toThrow(/token|401/i);
   });
 
-  test("listServerTypes includes cx23 and returns sorted-by-memory results", async () => {
-    const types = await ctx!.hetzner.listServerTypes();
-    expect(types.length).toBeGreaterThan(3);
-    const cx23 = types.find((t) => t.name === "cx23");
-    expect(cx23).toBeDefined();
-    expect(cx23!.cores).toBeGreaterThanOrEqual(2);
-    expect(cx23!.locations).toContain(LOCATION);
-    // Sorted ascending by memory.
-    for (let i = 1; i < types.length; i++) {
-      expect(types[i].memory).toBeGreaterThanOrEqual(types[i - 1].memory);
-    }
-  });
-
   test("getPricing returns EUR pricing for cx23 in fsn1", async () => {
     const pricing = await ctx!.hetzner.getPricing();
     expect(pricing).not.toBeNull();
@@ -145,11 +119,6 @@ d("hetzner integration (requires RUN_INTEGRATION=1 + HCLOUD_TOKEN)", () => {
     expect(second.name).toBe(ctx!.sshKeyName);
   });
 
-  test("ensureFirewall returns the same id on repeated calls", async () => {
-    const fw = await ctx!.hetzner.ensureFirewall();
-    expect(fw).toBe(ctx!.firewallId);
-  });
-
   test("listServers includes our test server with the expected ipv4", async () => {
     const servers = await ctx!.hetzner.listServers();
     const match = servers.find((s) => s.providerId === ctx!.serverId);
@@ -162,22 +131,11 @@ d("hetzner integration (requires RUN_INTEGRATION=1 + HCLOUD_TOKEN)", () => {
     expect(s.providerId).toBe(ctx!.serverId);
     expect(s.status).toBe("running");
     expect(s.ipv4).toBe(ctx!.serverIp);
+    expect(s.routingAddress).toMatch(/^10\.\d+\.\d+\.\d+$/);
   });
 
   test("getServer throws a mapped error for an unknown server id", async () => {
     await expect(ctx!.hetzner.getServer("99999999")).rejects.toThrow();
-  });
-
-  test("networks.getPrivateIpv4 returns an address in the 10.0.0.0/16 range", async () => {
-    const ip = await ctx!.hetzner.networks.getPrivateIpv4(ctx!.serverId, ctx!.networkId);
-    expect(ip).toMatch(/^10\.\d+\.\d+\.\d+$/);
-  });
-
-  test("networks.attachServer is idempotent", async () => {
-    // Already attached at create time. Re-attaching should not throw.
-    await expect(
-      ctx!.hetzner.networks.attachServer(ctx!.serverId, ctx!.networkId),
-    ).resolves.toBeUndefined();
   });
 
   test("volume lifecycle: create → attach → get → resize → detach → delete", async () => {

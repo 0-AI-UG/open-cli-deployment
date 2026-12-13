@@ -1,19 +1,16 @@
-import { useTempDataDir, makeFakeComputeProvider, randomSuffix } from "../../shared/test-helpers.ts";
+import { useTempDataDir, makeFakeHetzner, randomSuffix } from "../../shared/test-helpers.ts";
 useTempDataDir();
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-const compute = makeFakeComputeProvider();
-mock.module("../../shared/hetzner/index.ts", () => ({ hetzner: compute }));
-const ensureOcdNetwork = mock(async () => {});
-mock.module("../../shared/remote/index.ts", () => ({
-  getOrCreateLocalKeyPair: mock(async () => ({ publicKey: "ssh-ed25519 test" })),
-  waitForServer: mock(async () => {}),
-  captureHostKey: mock(async () => "host-key"),
-  sshExec: mock(async () => ({ exitCode: 0, stdout: "Docker version test", stderr: "" })),
-  ensureOcdNetwork,
+const compute = makeFakeHetzner();
+mock.module("../hetzner/index.ts", () => ({
+  hetzner: compute,
+  createHetznerServer: (opts: { name: string; serverType: string; location: string }) =>
+    compute.createServer({ ...opts, sshKeyName: "key" }),
+  findHetznerServer: async (name: string) =>
+    (await compute.listServers()).find((server) => server.name === name) ?? null,
 }));
-mock.module("../network.ts", () => ({ ensureNetwork: mock(async () => "net-1") }));
 
 import * as db from "../../shared/db.ts";
 import provisionServerOp from "./provision-server.ts";
@@ -44,14 +41,6 @@ beforeEach(() => {
   compute._mocks.createServer.mockClear();
   compute._mocks.getServer.mockClear();
   compute.listServers = async () => [];
-  ensureOcdNetwork.mockClear();
-});
-
-test("provisioning creates the app Docker bridge before marking a host ready", async () => {
-  await step("run_cloud_init").run(ctx({ serverType: "cx22", location: "fsn1" }), {
-    create_cloud_server: { ipv4: "198.51.100.80" },
-  } as any);
-  expect(ensureOcdNetwork).toHaveBeenCalledWith("198.51.100.80");
 });
 
 describe("provision_server crash identity", () => {
@@ -81,16 +70,8 @@ describe("provision_server crash identity", () => {
       ipv4: "10.0.0.9",
       ipv6: "",
       status: "running",
-      type: "",
-      location: "",
-    }];
-    compute._mocks.getServer.mockImplementation(async () => ({
-      providerId: "h-adopted",
-      ipv4: "10.0.0.9",
-      ipv6: "",
       routingAddress: "10.1.0.9",
-      status: "running",
-    }));
+    }];
 
     const out = await step("create_cloud_server").probe!(
       ctx({ serverType: "cx22", location: "fsn1", name: serverName }),
@@ -122,10 +103,16 @@ describe("provision_server crash identity", () => {
     await expect(step("create_cloud_server").run(
       ctx({ serverType: "cx22", location: "fsn1", name: serverName }),
       {
-        ensure_infra: { sshKeyName: "key", firewallId: "fw", networkId: "net" },
         insert_server_row: { serverId: row.id, serverName },
       },
     )).rejects.toThrow("provider unavailable");
     expect(compute._mocks.createServer).not.toHaveBeenCalled();
+  });
+
+  test("never takes over a live server with the same name", async () => {
+    const name = `live-${randomSuffix()}`;
+    db.insertServer({ name, provider_id: "h-live", ipv4: "203.0.113.5", ipv6: "", type: "cx22", location: "fsn1", status: "ready" });
+    await expect(step("insert_server_row").run(ctx({ serverType: "cx22", location: "fsn1", name }), {} as any))
+      .rejects.toThrow("already exists");
   });
 });

@@ -22,7 +22,8 @@ body:
       options:
         - Guided CLI bootstrap
         - Existing Docker host
-        - Managed Hetzner server
+        - Server added with `ocd servers add`
+        - Server rented from Hetzner
         - Development environment
         - Other
     validations:
@@ -55,7 +56,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Include the panel host OS/architecture, Docker version, browser if relevant, and Hetzner server type/location.
+      description: Include the panel host OS/architecture, Docker version, browser if relevant, and where the server is hosted.
   - type: checkboxes
     id: checks
     attributes:

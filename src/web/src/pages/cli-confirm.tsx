@@ -21,6 +21,7 @@ const ACTION_PRESENTATION: Record<string, { confirmLabel: string; destructive: b
   create_bucket: { confirmLabel: "Confirm & Create", destructive: false },
   delete_bucket: { confirmLabel: "Confirm & Delete", destructive: true },
   cancel_operation: { confirmLabel: "Confirm & Cancel", destructive: true },
+  add_server: { confirmLabel: "Confirm & Add", destructive: false },
   create_server: { confirmLabel: "Confirm & Create", destructive: false },
 };
 

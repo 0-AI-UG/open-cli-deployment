@@ -1,4 +1,4 @@
-import { useTempDataDir, makeFakeComputeProvider, randomSuffix } from "../../shared/test-helpers.ts";
+import { useTempDataDir, makeFakeHetzner, randomSuffix } from "../../shared/test-helpers.ts";
 useTempDataDir();
 
 import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
@@ -6,8 +6,8 @@ import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 // Mock the provider, container-recreate and host-mount deps before importing the
 // op (static imports). The fake provider id is left as "hetzner" but the bind
 // step is exercised only via its (sleep-free) compensate path in these tests.
-const compute = makeFakeComputeProvider();
-mock.module("../../shared/hetzner/index.ts", () => ({ hetzner: compute }));
+const compute = makeFakeHetzner();
+mock.module("../hetzner/index.ts", () => ({ hetzner: compute }));
 
 const recreateAppContainer = mock(async () => ({ ok: true } as { ok: boolean; error?: string }));
 mock.module("../deploy/index.ts", () => ({ recreateAppContainer }));
@@ -89,8 +89,7 @@ describe("attach_volume: validate", () => {
     const { app, server } = makeApp();
     const { ctx } = makeCtx({ appId: app.id, sizeGb: 10 });
     const out = (await step.run(ctx, {})) as any;
-    expect(out.providerServerId).toBe(server.provider_id);
-    expect(out.serverLocation).toBe("fsn1");
+    expect(out.serverId).toBe(server.id);
     expect(out.appName).toBe(app.name);
   });
 
@@ -114,7 +113,7 @@ describe("attach_volume: create_volume", () => {
   test("creates a deterministically-named volume from the op id", async () => {
     const { app, server } = makeApp();
     const { ctx } = makeCtx({ appId: app.id, sizeGb: 25 }, 77);
-    const target = { serverId: server.id, providerServerId: server.provider_id, serverLocation: "fsn1", appName: app.name, driverId: "hetzner-block" } as any;
+    const target = { serverId: server.id, appName: app.name, driverId: "hetzner-block" } as any;
     const out = (await step.run(ctx, { validate: target })) as any;
     expect(compute._mocks.volumeCreate).toHaveBeenCalledTimes(1);
     expect(compute._mocks.volumeCreate.mock.calls[0][0]).toMatchObject({

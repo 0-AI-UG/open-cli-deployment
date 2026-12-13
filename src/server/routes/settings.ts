@@ -3,20 +3,20 @@ import { requireAuthenticated } from "../lib/permissions.ts";
 import { handleError } from "../lib/utils.ts";
 import * as db from "../../shared/db.ts";
 import { getHetznerToken, HETZNER_API_TOKEN, secretStore, maskToken } from "../../shared/secret-store.ts";
-import { hetzner } from "../../shared/hetzner/index.ts";
+import { hetzner } from "../../engine/hetzner/index.ts";
 import {
-  HETZNER_S3_ACCESS_KEY,
-  HETZNER_S3_REGION_SETTING,
-  HETZNER_S3_REGIONS,
-  HETZNER_S3_SECRET_KEY,
-  hetznerS3Endpoint,
-  hetznerS3Region,
-  isHetznerS3Region,
+  getS3Credentials,
+  isS3Endpoint,
+  isS3Region,
+  S3_ACCESS_KEY,
+  S3_ENDPOINT,
+  S3_REGION,
+  S3_SECRET_KEY,
   listBuckets,
 } from "../../engine/object-storage/s3.ts";
 
 const isMasked = (value: string) => value === "****" || value.includes("...");
-const S3_SETTING_KEYS = new Set([HETZNER_S3_ACCESS_KEY, HETZNER_S3_SECRET_KEY, HETZNER_S3_REGION_SETTING]);
+const S3_SETTING_KEYS = new Set([S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY, S3_SECRET_KEY]);
 
 const PLAIN_SETTING_KEYS = new Set([
   "oci_artifact_ref",
@@ -32,17 +32,17 @@ export async function handleGetSettings(request: Request): Promise<Response> {
     const registryPassword = await secretStore.get("oci_registry_password");
     const githubBuildToken = await secretStore.get("github_build_token");
     const hetznerToken = await getHetznerToken();
-    const s3AccessKey = await secretStore.get(HETZNER_S3_ACCESS_KEY);
-    const s3SecretKey = await secretStore.get(HETZNER_S3_SECRET_KEY);
+    const s3AccessKey = await secretStore.get(S3_ACCESS_KEY);
+    const s3SecretKey = await secretStore.get(S3_SECRET_KEY);
     return Response.json(
       {
         hetzner_api_token: maskToken(hetznerToken),
         hetzner_configured: !!hetznerToken,
-        hetzner_s3_access_key: maskToken(s3AccessKey ?? ""),
-        hetzner_s3_secret_key: maskToken(s3SecretKey ?? ""),
-        hetzner_s3_region: hetznerS3Region(s),
-        hetzner_s3_configured: !!s3AccessKey && !!s3SecretKey,
-        hetzner_s3_regions: HETZNER_S3_REGIONS,
+        s3_endpoint: s[S3_ENDPOINT] ?? "",
+        s3_region: s[S3_REGION] ?? "",
+        s3_access_key: maskToken(s3AccessKey ?? ""),
+        s3_secret_key: maskToken(s3SecretKey ?? ""),
+        s3_configured: !!await getS3Credentials(),
         default_domain_suffix: s.default_domain_suffix ?? "",
         oci_artifact_ref: s.oci_artifact_ref ?? "",
         oci_registry_username: s.oci_registry_username ?? "",
@@ -133,37 +133,48 @@ export async function handleSaveSettings(request: Request): Promise<Response> {
   }
 }
 
-/** Save Hetzner Object Storage credentials, verifying changed ones by listing
- *  buckets. Returns an error message, or null on success. */
+/** Save the S3 connection, verifying a changed one by listing buckets. Clearing
+ *  both keys disconnects it. Returns an error message, or null on success. */
 async function saveObjectStorage(settings: Record<string, unknown>): Promise<string | null> {
-  const current = db.getSettings();
-  const [currentAccessKey, currentSecretKey] = await Promise.all([
-    secretStore.get(HETZNER_S3_ACCESS_KEY),
-    secretStore.get(HETZNER_S3_SECRET_KEY),
-  ]);
-  const submittedAccessKey = String(settings[HETZNER_S3_ACCESS_KEY] ?? "").trim();
-  const submittedSecretKey = String(settings[HETZNER_S3_SECRET_KEY] ?? "").trim();
-  const accessKey = isMasked(submittedAccessKey) ? currentAccessKey ?? "" : submittedAccessKey;
-  const secretKey = isMasked(submittedSecretKey) ? currentSecretKey ?? "" : submittedSecretKey;
-  const region = String(settings[HETZNER_S3_REGION_SETTING] ?? hetznerS3Region(current)).trim();
-  if (!isHetznerS3Region(region)) return `hetzner_s3_region must be one of ${HETZNER_S3_REGIONS.join(", ")}`;
-  if (!!accessKey !== !!secretKey) return "Both the Hetzner Object Storage access key and secret key are required";
-  const changed = accessKey !== (currentAccessKey ?? "") || secretKey !== (currentSecretKey ?? "") ||
-    region !== hetznerS3Region(current);
-  if (accessKey && secretKey && changed) {
-    try {
-      await listBuckets({ accessKey, secretKey, region, endpoint: hetznerS3Endpoint(region) });
-    } catch (error) {
-      return error instanceof Error ? error.message : "Could not verify Hetzner Object Storage credentials";
+  const stored = db.getSettings();
+  const current = {
+    accessKey: await secretStore.get(S3_ACCESS_KEY) ?? "",
+    secretKey: await secretStore.get(S3_SECRET_KEY) ?? "",
+    endpoint: stored[S3_ENDPOINT] ?? "",
+    region: stored[S3_REGION] ?? "",
+  };
+  const submitted = (key: string, existing: string) => {
+    const value = String(settings[key] ?? existing).trim();
+    return isMasked(value) ? existing : value;
+  };
+  const next = {
+    accessKey: submitted(S3_ACCESS_KEY, current.accessKey),
+    secretKey: submitted(S3_SECRET_KEY, current.secretKey),
+    endpoint: submitted(S3_ENDPOINT, current.endpoint),
+    region: submitted(S3_REGION, current.region),
+  };
+  if (!!next.accessKey !== !!next.secretKey) return "Both the S3 access key and secret key are required";
+  if (next.endpoint) {
+    if (!isS3Endpoint(next.endpoint)) return "s3_endpoint must be an https URL without a path, for example https://s3.example.com";
+    next.endpoint = new URL(next.endpoint).origin;
+  }
+  if (next.region && !isS3Region(next.region)) return "s3_region may contain only lowercase letters, digits and hyphens";
+  if (next.accessKey) {
+    if (!next.endpoint || !next.region) return "The S3 endpoint and region are required";
+    if (JSON.stringify(next) !== JSON.stringify(current)) {
+      try {
+        await listBuckets(next);
+      } catch (error) {
+        return error instanceof Error ? error.message : "Could not verify the S3 credentials";
+      }
     }
-  }
-  if (accessKey && secretKey) {
-    await secretStore.set(HETZNER_S3_ACCESS_KEY, accessKey);
-    await secretStore.set(HETZNER_S3_SECRET_KEY, secretKey);
+    await secretStore.set(S3_ACCESS_KEY, next.accessKey);
+    await secretStore.set(S3_SECRET_KEY, next.secretKey);
   } else {
-    await secretStore.delete(HETZNER_S3_ACCESS_KEY);
-    await secretStore.delete(HETZNER_S3_SECRET_KEY);
+    await secretStore.delete(S3_ACCESS_KEY);
+    await secretStore.delete(S3_SECRET_KEY);
   }
-  db.saveSetting(HETZNER_S3_REGION_SETTING, region);
+  db.saveSetting(S3_ENDPOINT, next.endpoint);
+  db.saveSetting(S3_REGION, next.region);
   return null;
 }

@@ -1,5 +1,5 @@
 import * as db from "../shared/db.ts";
-import { isNotFoundError } from "../shared/hetzner/errors.ts";
+import { isNotFoundError } from "../shared/errors.ts";
 import { requireStorageDriver, type StorageVolume } from "./storage/index.ts";
 
 const AUTOMATION_ACTOR = "system:provisional-volume-sweeper";
@@ -45,8 +45,8 @@ export async function sweepExpiredProvisionalVolumes(): Promise<number> {
       }
     }
 
-    if (driver.portable && volume?.attachedServerId) {
-      log(`skip ${retired.provider_volume_id}: storage driver reports it attached to server ${volume.attachedServerId}`);
+    if (driver.portable && volume?.attachment) {
+      log(`skip ${retired.provider_volume_id}: storage driver reports it attached to server ${volume.attachment.label}`);
       continue;
     }
 

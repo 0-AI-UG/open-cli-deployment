@@ -11,11 +11,11 @@ export {
   getSshKeyPath,
   getOrCreateLocalKeyPair,
   captureHostKey,
-  waitForServer,
-} from "../../engine/hetzner/ssh.ts";
+  waitForSsh,
+} from "../../engine/host/ssh.ts";
 
 // SSH PTY (interactive terminal)
-export { spawnSshPty, type PtySession } from "../../engine/hetzner/ssh-pty.ts";
+export { spawnSshPty, type PtySession } from "../../engine/host/ssh-pty.ts";
 
 // Containers (Docker, health checks)
 export {
@@ -39,8 +39,8 @@ export {
   buildDockerRunArgs,
   pruneServer,
   ensureHostLogPolicy,
-} from "../../engine/hetzner/containers.ts";
+} from "../../engine/host/containers.ts";
 
-export { dockerLoginRegistry, type RegistryAuth } from "../../engine/hetzner/registry.ts";
-export { asUser, DEFAULT_LOG_MAX_FILES, DEFAULT_LOG_MAX_SIZE } from "../../engine/hetzner/container-common.ts";
-export { inspectServerGc, garbageCollectServer } from "../../engine/hetzner/prune.ts";
+export { dockerLoginRegistry, type RegistryAuth } from "../../engine/host/registry.ts";
+export { asUser, DEFAULT_LOG_MAX_FILES, DEFAULT_LOG_MAX_SIZE } from "../../engine/host/container-common.ts";
+export { inspectServerGc, garbageCollectServer } from "../../engine/host/prune.ts";

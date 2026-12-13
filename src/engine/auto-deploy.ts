@@ -5,11 +5,22 @@
 import { readFileSync } from "fs";
 import * as db from "../shared/db.ts";
 import { HETZNER_API_TOKEN, secretStore } from "../shared/secret-store.ts";
-import { hetzner } from "../shared/hetzner/index.ts";
+import { hetzner } from "./hetzner/index.ts";
 import { bootstrapPanel } from "./deploy/panel.ts";
+import { installLocalKeyPair } from "./host/ssh.ts";
 
 export type AutoDeployConfig = {
-  hetzner_api_token: string;
+  /** Rent the panel's server from Hetzner. Absent when `host` is given. */
+  hetzner_api_token?: string;
+  /** Install the panel on a server the operator already has. */
+  host?: {
+    ipv4: string;
+    routing_address: string;
+    ssh_host_key: string;
+    /** Keypair `ocd bootstrap` created and authorized on the server. */
+    ssh_private_key: string;
+    ssh_public_key: string;
+  };
   panel_image_ref: string;
   /**
    * Public domain for the panel. Optional: when omitted, bootstrap derives a
@@ -52,7 +63,7 @@ export function loadAutoDeployConfig(raw: string): AutoDeployConfig {
   const token = typeof cfg.hetzner_api_token === "string"
     ? cfg.hetzner_api_token
     : process.env[tokenEnv];
-  if (!token) {
+  if (!token && !cfg.host) {
     throw new Error(`auto-deploy requires ${tokenEnv}; keep Hetzner credentials out of panel.json`);
   }
   if (typeof cfg.panel_image_ref !== "string" ||
@@ -64,7 +75,13 @@ export function loadAutoDeployConfig(raw: string): AutoDeployConfig {
   if (cfg.domain !== undefined && typeof cfg.domain !== "string") {
     throw new Error("auto-deploy config field 'domain' must be a string");
   }
-  return { ...cfg, hetzner_api_token: token } as unknown as AutoDeployConfig;
+  if (cfg.host !== undefined) {
+    const host = cfg.host as Record<string, unknown>;
+    for (const field of ["ipv4", "routing_address", "ssh_host_key", "ssh_private_key", "ssh_public_key"]) {
+      if (typeof host?.[field] !== "string" || !host[field]) throw new Error(`auto-deploy config missing field: host.${field}`);
+    }
+  }
+  return { ...cfg, ...(token ? { hetzner_api_token: token } : {}) } as unknown as AutoDeployConfig;
 }
 
 export async function runAutoDeploy(
@@ -74,35 +91,35 @@ export async function runAutoDeploy(
     `Starting headless panel bootstrap for ${config.domain ?? "an auto-assigned <ip>.nip.io domain"}`,
   );
 
-  // Fail fast on a bad token: validate the format, then confirm it actually
-  // authenticates against the Hetzner API BEFORE we start provisioning
-  // anything. Otherwise a typo surfaces as a cryptic mid-pipeline error after
-  // a server has already been created.
-  const validation = hetzner.validateToken(config.hetzner_api_token);
-  if (!validation.valid) {
-    const error = `Invalid Hetzner API token: ${validation.error}`;
-    log(`✗ ${error}`);
-    return { ok: false, error };
-  }
-  try {
-    log("Verifying Hetzner token...");
-    await hetzner.verifyToken(config.hetzner_api_token);
-  } catch (err) {
-    const error = (err as Error).message;
-    log(`✗ Hetzner token verification failed: ${error}`);
-    return { ok: false, error };
+  // Fail fast on a bad token, before anything is provisioned.
+  if (config.hetzner_api_token) {
+    const validation = hetzner.validateToken(config.hetzner_api_token);
+    if (!validation.valid) {
+      const error = `Invalid Hetzner API token: ${validation.error}`;
+      log(`✗ ${error}`);
+      return { ok: false, error };
+    }
+    try {
+      log("Verifying Hetzner token...");
+      await hetzner.verifyToken(config.hetzner_api_token);
+    } catch (err) {
+      const error = (err as Error).message;
+      log(`✗ Hetzner token verification failed: ${error}`);
+      return { ok: false, error };
+    }
   }
 
   // Generate the JWT secret FIRST, then export it into the environment
   // BEFORE touching secretStore. secret-store derives its AES-GCM key from
-  // process.env.JWT_SECRET via HKDF, so this guarantees the Hetzner token
+  // process.env.JWT_SECRET via HKDF, so this guarantees the secrets
   // we're about to encrypt can be decrypted by the hosted instance (which
   // will run with the same JWT_SECRET). No re-encryption dance required.
   const jwtSecret =
     crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
   process.env.JWT_SECRET = jwtSecret;
 
-  await secretStore.set(HETZNER_API_TOKEN, config.hetzner_api_token);
+  if (config.hetzner_api_token) await secretStore.set(HETZNER_API_TOKEN, config.hetzner_api_token);
+  if (config.host) installLocalKeyPair(config.host.ssh_private_key, config.host.ssh_public_key);
   if (config.default_domain_suffix) {
     db.saveSetting("default_domain_suffix", config.default_domain_suffix);
   }
@@ -119,8 +136,14 @@ export async function runAutoDeploy(
         PORT: "3001",
         JWT_SECRET: jwtSecret,
       },
-      serverType: config.server_type || "cx23",
-      serverLocation: config.server_location || "nbg1",
+      server: config.host
+        ? {
+          kind: "existing",
+          ipv4: config.host.ipv4,
+          routingAddress: config.host.routing_address,
+          sshHostKey: config.host.ssh_host_key,
+        }
+        : { kind: "rented", type: config.server_type || "cx23", location: config.server_location || "nbg1" },
       volumeSize: config.volume_size ?? 10,
       volumePath: "/app/data",
     },

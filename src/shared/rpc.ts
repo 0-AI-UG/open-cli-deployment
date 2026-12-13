@@ -1,7 +1,6 @@
 export type Server = {
   id: number;
   name: string;
-  provider_id: string;
   ipv4: string;
   ipv6: string;
   routing_address: string;
@@ -118,7 +117,7 @@ export type DeployRequest = {
   /** Portable manifest selector. Resolved server-side when environment_id is omitted. */
   environment?: string | null;
   environment_id?: number | null; // Link to an existing environment; null explicitly detaches
-  volume_id?: string; // Explicit Hetzner volume to adopt; empty = OCD-managed or none
+  volume_id?: string; // Existing volume to adopt; empty = OCD-managed or none
   volume_size?: number; // Desired GB; 0 = explicitly no primary volume
   volume_path?: string; // Container mount path, defaults to /data
   volume_driver?: string; // Storage driver id; omitted selects the target server's default

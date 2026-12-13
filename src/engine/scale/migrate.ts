@@ -5,7 +5,7 @@ import { addReplicas } from "./scale-up.ts";
 import { type ProgressFn, log, type App, type Replica, replicaBindHost } from "./types.ts";
 import { resolveAppEnvVars } from "../../shared/env-crypto.ts";
 import { hashEnvironment, latestDesiredImage } from "../revision.ts";
-import { requireStorageDriver } from "../storage/index.ts";
+import { isAttachedTo, requireStorageDriver } from "../storage/index.ts";
 
 const asUser = (cmd: string) => `su - deploy -c ${JSON.stringify(cmd)}`;
 
@@ -67,10 +67,9 @@ export async function migrateVolumeReplica(
           const driver = requireStorageDriver(app.volume_driver);
           try {
               const info = await driver.inspect(app.volume_id, targetServer);
-              const expected = driver.portable ? targetServer.provider_id : String(targetServer.id);
-              if (info.attachedServerId !== expected) {
+              if (!isAttachedTo(info, targetServer.id)) {
                 throw new Error(
-                  `Corrupted migration state: replica ${replicaId} is gone but volume is on ${info.attachedServerId ?? "<detached>"}, not target ${expected}`,
+                  `Corrupted migration state: replica ${replicaId} is gone but volume is on ${info.attachment?.label ?? "<detached>"}, not target ${targetServer.name}`,
                 );
               }
             } catch (err) {
@@ -149,11 +148,6 @@ async function migrateWithVolume(
   if (!driver.portable) {
     throw new Error(`Volume ${app.volume_id} uses non-portable storage driver ${driver.id} and cannot move between servers`);
   }
-  if (sourceServer.location !== targetServer.location) {
-    throw new Error(
-      `Cannot migrate: volume lives in ${sourceServer.location}, target server is in ${targetServer.location}. The storage driver is bound to a single location.`,
-    );
-  }
 
   const sourceHostKey = sourceServer.ssh_host_key || undefined;
   const targetHostKey = targetServer.ssh_host_key || undefined;
@@ -166,7 +160,9 @@ async function migrateWithVolume(
   // likely already been rewritten to the canonical post-migration form, so we
   // can't safely restore it on rollback.
   const volumeInfoAtStart = await driver.inspect(volumeId, sourceServer);
-  const volumeAlreadyOnTarget = volumeInfoAtStart.attachedServerId === targetServer.provider_id;
+  const attachError = driver.attachError(volumeInfoAtStart, targetServer);
+  if (attachError) throw new Error(`Cannot migrate: ${attachError}`);
+  const volumeAlreadyOnTarget = isAttachedTo(volumeInfoAtStart, targetServer.id);
 
   if (rollbackCtx) {
     rollbackCtx.withVolume = true;
@@ -208,8 +204,8 @@ async function migrateWithVolume(
   if (rollbackCtx) rollbackCtx.sourceContainerDestroyed = true;
 
   // Phase B — Move volume from source to target. Branch on observed attachment.
-  const onSource = volumeInfoAtStart.attachedServerId === sourceServer.provider_id;
-  const detached = volumeInfoAtStart.attachedServerId === null;
+  const onSource = isAttachedTo(volumeInfoAtStart, sourceServer.id);
+  const detached = volumeInfoAtStart.attachment === null;
 
   if (volumeAlreadyOnTarget) {
     log("migrate", `Volume ${volumeId} already on target ${targetServer.name} — skipping detach/attach`);
@@ -256,7 +252,7 @@ async function migrateWithVolume(
     }
   } else {
     throw new Error(
-      `Volume ${volumeId} attached to unexpected server '${volumeInfoAtStart.attachedServerId}' (expected source '${sourceServer.provider_id}' or target '${targetServer.provider_id}')`,
+      `Volume ${volumeId} attached to unexpected server '${volumeInfoAtStart.attachment?.label}' (expected source '${sourceServer.name}' or target '${targetServer.name}')`,
     );
   }
 

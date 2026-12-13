@@ -4,8 +4,8 @@ import { corsHeaders } from "../lib/cors.ts";
 import { requireAuthenticated } from "../lib/permissions.ts";
 import { handleError } from "../lib/utils.ts";
 import * as db from "../../shared/db.ts";
-import { hetzner } from "../../shared/hetzner/index.ts";
-import { requireStorageDriver, type StorageVolume } from "../../engine/storage/index.ts";
+import { getCosts } from "../../engine/costs.ts";
+import { requireStorageDriver, storageDrivers, type StorageVolume } from "../../engine/storage/index.ts";
 import { enqueue } from "../ipc/enqueue.ts";
 import { sshExec } from "../../shared/remote/index.ts";
 import { enforceConfirmation } from "../lib/action-confirm.ts";
@@ -16,40 +16,8 @@ export async function handleGetResources(request: Request): Promise<Response> {
   try {
     await requireAuthenticated(request);
 
-    const hetznerConfigured = !!await getHetznerToken().catch(() => "");
     const dbServers = db.getServers();
-    const hasServers = hetznerConfigured && dbServers.length > 0;
-
-    // Fetch pricing once and build lookup maps.
-    // If pricing fetch fails (no token, network), monthly_eur falls back to null.
-    let serverPriceMap = new Map<string, number>();
-    let volumePerGbMonth: number | null = null;
-    let currency = "EUR";
-    if (hasServers) try {
-      const pricing = await hetzner.getPricing();
-      if (pricing) {
-        currency = pricing.currency;
-        for (const [key, value] of Object.entries(pricing.servers)) {
-          serverPriceMap.set(key, value);
-        }
-        volumePerGbMonth = pricing.volumePerGbMonth;
-      }
-    } catch (e) {
-      console.error("resources: failed to fetch pricing:", e);
-    }
-
-    const priceForServer = (type: string, location: string): number | null =>
-      serverPriceMap.get(`${type}|${location}`) ?? null;
-
-    // vCPU count per server type, so the UI can render server load as
-    // "cores used / total" instead of a bare percentage.
-    const coresByType = new Map<string, number>();
-    if (hasServers) try {
-      const types = await hetzner.listServerTypes();
-      for (const t of types) coresByType.set(t.name, t.cores);
-    } catch (e) {
-      console.error("resources: failed to fetch server types:", e);
-    }
+    const costs = await getCosts();
 
     // Get latest metric sample per server from the reconciler-collected history
     const recentMetrics = db.getRecentServerMetrics(120); // last 2 minutes
@@ -68,7 +36,6 @@ export async function handleGetResources(request: Request): Promise<Response> {
       return {
         id: s.id,
         name: s.name,
-        provider_id: s.provider_id,
         routing_address: s.routing_address,
         ipv4: s.ipv4,
         type: s.type,
@@ -76,19 +43,19 @@ export async function handleGetResources(request: Request): Promise<Response> {
         status: s.status,
         cpu_percent: usage?.cpu_percent ?? null,
         memory_percent: usage?.memory_percent ?? null,
-        cpu_cores: coresByType.get(s.type) ?? null,
         disk_used_gb: usage?.disk_used_gb && usage.disk_used_gb > 0 ? usage.disk_used_gb : null,
         disk_total_gb: usage?.disk_total_gb && usage.disk_total_gb > 0 ? usage.disk_total_gb : null,
         disk_free_gb: usage?.disk_total_gb && usage.disk_total_gb > 0
           ? Math.round((usage.disk_total_gb - usage.disk_used_gb) * 10) / 10
           : null,
         replica_count: db.getReplicasByServer(s.id).length,
-        monthly_eur: priceForServer(s.type, s.location),
+        monthly_eur: costs.server(s),
       };
     });
 
     interface VolumeResource {
       id: string;
+      driver_id: string;
       name: string;
       size: number;
       server_name: string;
@@ -109,6 +76,7 @@ export async function handleGetResources(request: Request): Promise<Response> {
       trackedVolumes.set(app.volume_id, {
         id: app.volume_id,
         name: app.volume_id,
+        driver_id: app.volume_driver,
         size: app.desired_volume_size || 0,
         server_name: serverId ? db.getServer(serverId)?.name || "" : "",
         app_name: app.name,
@@ -126,6 +94,7 @@ export async function handleGetResources(request: Request): Promise<Response> {
       trackedVolumes.set(retired.provider_volume_id, {
         id: retired.provider_volume_id,
         name: retired.provider_volume_id,
+        driver_id: retired.driver_id,
         size: 0,
         server_name: "",
         app_name: "",
@@ -138,39 +107,46 @@ export async function handleGetResources(request: Request): Promise<Response> {
         monthly_eur: null,
       });
     }
-    let volumes: VolumeResource[] = [...trackedVolumes.values()];
-    if (hetznerConfigured) try {
-      const vols = await hetzner.volumes.list();
-      const allApps = db.getApps();
-      const retiredById = new Map(
-        db.getRetiredVolumes().map((row) => [row.provider_volume_id, row]),
-      );
-      const providerVolumes: VolumeResource[] = vols.map((v) => {
-        const serverName = v.serverId ? dbServers.find((s) => s.provider_id === v.serverId)?.name || `server-${v.serverId}` : "";
-        const app = allApps.find((a) => a.volume_id === v.providerId);
-        const retired = retiredById.get(v.providerId);
-        return {
-          id: v.providerId,
-          name: v.name,
-          size: v.sizeGb,
-          server_name: serverName,
-          app_name: app?.name || "",
-          location: v.location,
-          app_id: app?.id || 0,
-          retired_state: retired?.state ?? "",
-          retired_from: retired
-            ? `${retired.former_resource_type}:${retired.former_resource_name}`
-            : "",
-          purge_after: retired?.purge_after ?? "",
-          retention_class: retired?.retention_class ?? "",
-          monthly_eur: volumePerGbMonth != null ? volumePerGbMonth * v.sizeGb : null,
-        };
-      });
-      // A successful Hetzner listing is authoritative: stale retirement rows are not billable disks.
-      volumes = providerVolumes;
-    } catch (e) {
-      console.error("resources: failed to fetch volumes:", e);
-    }
+    const apps = db.getApps();
+    const retiredById = new Map(db.getRetiredVolumes().map((row) => [row.provider_volume_id, row]));
+    // Ask each storage the fleet can use. A successful listing is
+    // authoritative: stale retirement rows are not billable disks.
+    await Promise.all(storageDrivers()
+      .filter((driver) => driver.listable && dbServers.some((server) => driver.supports(server)))
+      .map(async (driver) => {
+        let listed: StorageVolume[];
+        try {
+          listed = await driver.list();
+        } catch (e) {
+          console.error(`resources: failed to list ${driver.name} volumes:`, e);
+          return;
+        }
+        for (const [id, volume] of trackedVolumes) {
+          if (volume.driver_id === driver.id) trackedVolumes.delete(id);
+        }
+        for (const volume of listed) {
+          const app = apps.find((candidate) => candidate.volume_id === volume.id);
+          const retired = retiredById.get(volume.id);
+          trackedVolumes.set(volume.id, {
+            id: volume.id,
+            name: volume.name,
+            driver_id: driver.id,
+            size: volume.sizeGb,
+            server_name: volume.attachment?.label ?? "",
+            app_name: app?.name || "",
+            location: volume.location,
+            app_id: app?.id || 0,
+            retired_state: retired?.state ?? "",
+            retired_from: retired
+              ? `${retired.former_resource_type}:${retired.former_resource_name}`
+              : "",
+            purge_after: retired?.purge_after ?? "",
+            retention_class: retired?.retention_class ?? "",
+            monthly_eur: costs.volume(driver.id, volume.sizeGb),
+          });
+        }
+      }));
+    const volumes = [...trackedVolumes.values()];
 
     interface ResourceWithCost { monthly_eur: number | null }
     const sum = (arr: ResourceWithCost[]) =>
@@ -188,7 +164,7 @@ export async function handleGetResources(request: Request): Promise<Response> {
     }
 
     const totals = {
-      currency,
+      currency: costs.currency,
       servers: sum(servers),
       volumes: sum(volumes),
       total: sum(servers) + sum(volumes),
@@ -226,7 +202,7 @@ export async function handleDeleteResource(request: Request, type: string, id: s
     const payload = await requireAuthenticated(request);
 
     if (type === "server") {
-      const server = db.getServers().find((s) => s.provider_id === id || String(s.id) === id);
+      const server = db.getServers().find((s) => String(s.id) === id);
       if (server) {
         const replicas = db.getReplicasByServer(server.id);
         if (replicas.length > 0) {
@@ -280,7 +256,7 @@ export async function handleDeleteResource(request: Request, type: string, id: s
         formerResourceType: retired?.former_resource_type,
         formerResourceId: retired?.former_resource_id,
         formerResourceName: retired?.former_resource_name,
-        retentionState: retired?.state ?? (volume.attachedServerId ? "attached" : "detached"),
+        retentionState: retired?.state ?? (volume.attachment ? "attached" : "detached"),
         retiredAt: retired?.retired_at,
         purgeAfter: retired?.purge_after,
       });
@@ -330,12 +306,10 @@ async function resolveVolumeMount(volumeId: string): Promise<
   } catch {
     return { ok: false, error: "Volume not found", status: 404 };
   }
-  if (!volume.attachedServerId) {
+  if (!volume.attachment) {
     return { ok: false, error: "Volume is not attached to a server", status: 409, volume };
   }
-  const server = db.getServers().find((s) =>
-    s.provider_id === volume.attachedServerId || String(s.id) === volume.attachedServerId
-  );
+  const server = volume.attachment.serverId ? db.getServer(volume.attachment.serverId) : null;
   if (!server) {
     return { ok: false, error: "Volume's server is not tracked locally", status: 404, volume };
   }
@@ -371,14 +345,8 @@ export async function handleGetVolumeDetail(request: Request, volumeId: string):
     } catch {
       return Response.json({ error: "Volume not found" }, { status: 404, headers: corsHeaders });
     }
-    const dbServers = db.getServers();
-    const server = volume.attachedServerId ? dbServers.find((s) =>
-      s.provider_id === volume.attachedServerId || String(s.id) === volume.attachedServerId
-    ) || null : null;
-    const hostPath = app?.volume_mount?.split(":")[0] || (volume.attachedServerId ? volume.hostPath : null);
-    let pricing;
-    try { pricing = await hetzner.getPricing(); } catch { /* ignore */ }
-    const monthly_eur = pricing?.volumePerGbMonth != null ? pricing.volumePerGbMonth * volume.sizeGb : null;
+    const server = volume.attachment?.serverId ? db.getServer(volume.attachment.serverId) : null;
+    const hostPath = app?.volume_mount?.split(":")[0] || (volume.attachment ? volume.hostPath : null);
     return Response.json({
       id: volume.id,
       name: volume.name,
@@ -390,8 +358,9 @@ export async function handleGetVolumeDetail(request: Request, volumeId: string):
       app_name: app?.name || null,
       app_id: app?.id || null,
       host_path: hostPath,
-      monthly_eur: driver.id === "local-directory" ? null : monthly_eur,
-      attached: !!volume.attachedServerId,
+      storage_name: driver.name,
+      monthly_eur: (await getCosts()).volume(driver.id, volume.sizeGb),
+      attached: !!volume.attachment,
     }, { headers: corsHeaders });
   } catch (error) {
     return handleError(error);
@@ -637,16 +606,7 @@ export async function handleGetServerDetail(request: Request, serverId: number):
       return Response.json({ error: "Server not found" }, { status: 404, headers: corsHeaders });
     }
 
-    let monthly_eur: number | null = null;
-    let currency = "EUR";
-    if (await getHetznerToken().catch(() => "")) try {
-      const pricing = await hetzner.getPricing();
-      if (pricing) {
-        currency = pricing.currency;
-        monthly_eur = pricing.servers[`${server.type}|${server.location}`] ?? null;
-      }
-    } catch { /* ignore */ }
-
+    const costs = await getCosts();
     const recentMetrics = db.getRecentServerMetrics(120);
     const latest = [...recentMetrics].reverse().find((m) => m.server_id === serverId);
 
@@ -678,7 +638,6 @@ export async function handleGetServerDetail(request: Request, serverId: number):
     return Response.json({
       id: server.id,
       name: server.name,
-      provider_id: server.provider_id,
       ipv4: server.ipv4,
       ipv6: server.ipv6,
       routing_address: server.routing_address,
@@ -686,8 +645,8 @@ export async function handleGetServerDetail(request: Request, serverId: number):
       location: server.location,
       status: server.status,
       created_at: server.created_at,
-      monthly_eur,
-      currency,
+      monthly_eur: costs.server(server),
+      currency: costs.currency,
       cpu_percent: latest?.cpu_percent ?? null,
       memory_percent: latest?.memory_percent ?? null,
       disk_used_gb: latest?.disk_used_gb && latest.disk_used_gb > 0 ? latest.disk_used_gb : null,
@@ -710,7 +669,7 @@ export async function handleCreateServer(request: Request): Promise<Response> {
     const payload = await requireAuthenticated(request);
     if (!await getHetznerToken().catch(() => "")) {
       return Response.json(
-        { error: "Hetzner is not configured. Add the Hetzner API token in Settings → Hetzner." },
+        { error: "Creating a server needs a Hetzner API token (Settings). To use a server you already have, run: ocd servers add <ip>" },
         { status: 409, headers: corsHeaders },
       );
     }

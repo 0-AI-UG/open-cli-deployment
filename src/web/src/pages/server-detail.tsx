@@ -53,7 +53,6 @@ type ServerDetail = {
   storage?: StorageMount[];
   id: number;
   name: string;
-  provider_id: string;
   ipv4: string;
   ipv6: string;
   routing_address: string;
@@ -174,7 +173,7 @@ export function ServerDetailPage({ serverId }: { serverId: number }) {
         meta={<>
           <StatusBadge status={detail.status} />
           <span className="font-mono text-xs">{detail.type.toUpperCase()}</span>
-          <span className="font-mono text-xs">{detail.location}</span>
+          {detail.location && <span className="font-mono text-xs">{detail.location}</span>}
           {detail.ipv4 && <span className="font-mono text-xs">{detail.ipv4}</span>}
         </>}
         actions={<>
@@ -243,7 +242,7 @@ export function ServerDetailPage({ serverId }: { serverId: number }) {
         <div className="grid md:grid-cols-2 md:divide-x">
           <div>
             <DataRow label="Type" mono>{detail.type.toUpperCase()}</DataRow>
-            <DataRow label="Location" mono>{detail.location}</DataRow>
+            {detail.location && <DataRow label="Location" mono>{detail.location}</DataRow>}
             <DataRow label="Public IPv4" mono>{detail.ipv4 || "—"}{detail.ipv4 && <CopyButton text={detail.ipv4} />}</DataRow>
             <DataRow label="Private IPv4" mono>{detail.routing_address || "—"}{detail.routing_address && <CopyButton text={detail.routing_address} />}</DataRow>
           </div>

@@ -34,7 +34,7 @@ export function StorageMounts({ mounts, title = "Storage" }: { mounts: StorageMo
                 <Badge tone={statusTone(mount.state)}>{humanize(mount.state)}</Badge>
               </div>
               <div className="mt-0.5 text-xs text-muted">
-                {retained ? "Leftover server-local directory · not mounted by any app" : local ? "Server-local directory" : "Hetzner block volume"}
+                {retained ? "Leftover server-local directory · not mounted by any app" : local ? "Server-local directory" : "Block volume"}
               </div>
             </div>
           </div>

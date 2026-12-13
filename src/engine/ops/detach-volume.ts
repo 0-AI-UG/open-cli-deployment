@@ -73,10 +73,10 @@ const detachVolume: Step<DetachVolumeInput, { ok: true }> = {
     const driver = requireStorageDriver(v.driverId);
     const server = v.serverId == null ? undefined : db.getServer(v.serverId) ?? undefined;
     const before = await driver.inspect(v.volumeId, server);
-    if (before.attachedServerId != null) await driver.detach(v.volumeId, server);
+    if (before.attachment) await driver.detach(v.volumeId, server);
     if (driver.portable) {
       const after = await driver.inspect(v.volumeId, server);
-      if (after.attachedServerId != null) {
+      if (after.attachment) {
         throw new Error(`Storage driver did not confirm that volume ${v.volumeId} was detached`);
       }
     }

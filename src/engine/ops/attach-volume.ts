@@ -1,7 +1,7 @@
 import * as db from "../../shared/db.ts";
-import { isNotFoundError } from "../../shared/hetzner/errors.ts";
+import { isNotFoundError } from "../../shared/errors.ts";
 import { recreateAppContainer } from "../deploy/index.ts";
-import { defaultStorageDriver, requireStorageDriver } from "../storage/index.ts";
+import { isAttachedTo, requireStorageDriver, storageDriverFor } from "../storage/index.ts";
 import { registerOp } from "./registry.ts";
 import {
   loadSingleReplicaTarget,
@@ -28,9 +28,7 @@ const validate: Step<AttachVolumeInput, ValidateOut> = {
   label: "Validate preconditions",
   async run(ctx) {
     const target = loadSingleReplicaTarget(ctx.input.appId, { requireNoVolume: true });
-    const driver = ctx.input.driverId
-      ? requireStorageDriver(ctx.input.driverId)
-      : defaultStorageDriver();
+    const driver = storageDriverFor(db.getServer(target.serverId)!, ctx.input.driverId);
     return { ...target, driverId: driver.id };
   },
 };
@@ -74,10 +72,8 @@ const createVolume: Step<AttachVolumeInput, CreateVolumeOut> = {
     }
     if (
       existing.sizeGb !== ctx.input.sizeGb ||
-      (driver.portable && existing.location !== target.serverLocation) ||
-      (existing.attachedServerId != null &&
-        existing.attachedServerId !== target.providerServerId &&
-        existing.attachedServerId !== String(target.serverId))
+      driver.attachError(existing, server) ||
+      (existing.attachment && !isAttachedTo(existing, server.id))
     ) {
       throw new FatalProbeError(
         `Volume name collision for ${volName}: storage volume ${existing.id} ` +

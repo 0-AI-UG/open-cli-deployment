@@ -1,8 +1,7 @@
 import { useState, useEffect } from "react";
 import { get } from "../api/client.ts";
 import { Badge, Card, CardHeader, EmptyState, InlineNotice, showToast, PageShell, PageHeader, PageState } from "../components/ui.tsx";
-import { Cloud, HardDrive, Server } from "lucide-react";
-import { HetznerIcon } from "../components/brand-icons";
+import { Cloud, Database, HardDrive, Server } from "lucide-react";
 import type { ResourcesData } from "../types.ts";
 import { TabBar } from "../components/tab-bar.tsx";
 import { useHashParam } from "../hooks/use-hash-param.ts";
@@ -98,11 +97,11 @@ export function ResourcesPage() {
       {section === "object-storage" && <Card className="overflow-hidden">
         <CardHeader
           title="S3 buckets"
-          icon={<HetznerIcon size={15} />}
-          description={data?.s3_configured ? `${data?.buckets?.length || 0} bucket${(data?.buckets?.length || 0) === 1 ? "" : "s"} · Hetzner · ${data.s3_region}` : "Hetzner Object Storage"}
+          icon={<Database size={15} />}
+          description={data?.s3_configured ? `${data?.buckets?.length || 0} bucket${(data?.buckets?.length || 0) === 1 ? "" : "s"} · ${data.s3_region}` : "S3-compatible object storage"}
         />
         {!data?.s3_configured ? (
-          <EmptyState icon={HetznerIcon} message="Hetzner Object Storage is not configured" description="Add S3 credentials under Settings → Hetzner & Domain." />
+          <EmptyState icon={Database} message="Object storage is not configured" description="Add S3 credentials under Settings." />
         ) : data.s3_error ? (
           <div className="p-4"><InlineNotice tone="danger"><span className="break-words font-mono text-xs">{data.s3_error}</span></InlineNotice></div>
         ) : (
@@ -140,10 +139,10 @@ export function ResourcesPage() {
           <CardHeader
             title="Volumes"
             icon={<HardDrive size={15} />}
-            description={`${data?.volumes?.length || 0} Hetzner block volume${(data?.volumes?.length || 0) === 1 ? "" : "s"}`}
+            description={`${data?.volumes?.length || 0} block volume${(data?.volumes?.length || 0) === 1 ? "" : "s"}`}
           />
-          <p className="border-b bg-subtle/40 px-4 py-2.5 text-xs text-muted">Hetzner block volumes only. Server-local directories share the server disk and appear under each server’s Storage and the app’s Storage.</p>
-          {!data?.volumes?.length ? <EmptyState message="No Hetzner volumes" icon={HardDrive} /> : (
+          <p className="border-b bg-subtle/40 px-4 py-2.5 text-xs text-muted">Block volumes only. Server-local directories share the server disk and appear under each server’s Storage and the app’s Storage.</p>
+          {!data?.volumes?.length ? <EmptyState message="No block volumes" icon={HardDrive} /> : (
             <div className="divide-y">
               {data.volumes.map((v) => {
                 const stateText = v.retired_state

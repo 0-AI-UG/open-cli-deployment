@@ -1,7 +1,7 @@
 // Barrel module: the container/build/health helpers were split
 // into per-concern modules (see the sibling files below). This file re-exports
 // the same public surface so existing importers (shared/remote, tests) keep the
-// concrete `hetzner/containers.ts` path.
+// concrete `host/containers.ts` path.
 
 export {
   OCD_IMAGE_LABEL_KEY,

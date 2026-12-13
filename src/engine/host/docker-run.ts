@@ -85,7 +85,7 @@ async function ensureVolumeOwnershipWithSsh(
 /**
  * Make a freshly-provisioned volume writable by the container's runtime user.
  *
- * Fresh Hetzner block volumes are root:root, and OCD runs every container with
+ * Fresh block volumes are root:root, and OCD runs every container with
  * `--cap-drop=ALL --security-opt=no-new-privileges`, so a non-root image (e.g.
  * postgres shipping `USER postgres`) can't chown its own data dir at runtime
  * (CAP_CHOWN is gone) and therefore can't cold-start on a fresh volume — initdb

@@ -1,11 +1,8 @@
 import * as db from "../shared/db.ts";
-import { isNotFoundError } from "../shared/hetzner/errors.ts";
-import { ensureNetwork as ensureSharedNetwork } from "./network.ts";
-import { requireStorageDriver } from "./storage/index.ts";
+import { isNotFoundError } from "../shared/errors.ts";
+import { isAttachedTo, requireStorageDriver } from "./storage/index.ts";
 import { tryAcquire, release, NON_OP_HOLDER } from "./scheduler.ts";
-import { getHetznerToken } from "../shared/secret-store.ts";
-import { hetzner } from "../shared/hetzner/index.ts";
-import { syncPublicPortFirewalls } from "./public-ports.ts";
+import { probeHost } from "./host/probe.ts";
 
 function log(context: string, ...args: unknown[]): void {
   console.log(`[${new Date().toISOString()}] [infra-reconciler:${context}]`, ...args);
@@ -17,91 +14,39 @@ async function withLock(keys: string[], kind: string, work: () => Promise<void>)
   try { await work(); } finally { release(keys); }
 }
 
-/** Observe Hetzner truth, repair private-network attachment, and make a
- * confirmed missing server unavailable to schedulers and routing. */
-export async function reconcileServersAndNetwork(): Promise<void> {
-  const servers = db.getServers().filter((server) => server.provider_id);
-  if (servers.length === 0) return;
-  if (!await getHetznerToken().catch(() => "")) return;
-  for (const snapshot of servers) {
-    await withLock([`server:${snapshot.id}`], "reconcile:server", async () => {
-      const server = db.getServer(snapshot.id);
-      if (!server) return;
-      let networkId = "";
-      try {
-        networkId = await ensureSharedNetwork();
-      } catch (error) {
-        log("network", `Hetzner shared network reconciliation failed: ${error}`);
-      }
-      try {
-        const observed = await hetzner.getServer(server.provider_id);
-        const available = observed.status === "running";
-        db.recordServerObservation(server.id, {
-          providerStatus: observed.status,
-          ipv4: observed.ipv4 || undefined,
-          ipv6: observed.ipv6 || undefined,
-          available,
-        });
-        const fresh = db.getServer(server.id);
-        if (available && fresh?.status === "unavailable") db.updateServerStatus(server.id, "ready");
-        if (!available && (fresh?.unavailable_ticks ?? 0) >= 2) {
-          db.updateServerStatus(server.id, "unavailable");
-          for (const replica of db.getReplicasByServer(server.id)) db.updateReplicaStatus(replica.id, "unhealthy");
-        }
-        if (!networkId) return;
-        try {
-          let routingAddress = await hetzner.networks.getPrivateIpv4(server.provider_id, networkId);
-          if (!routingAddress) {
-            // Hetzner authoritatively reports detachment. Stop routing to
-            // the cached address before attempting repair.
-            db.updateServer(server.id, { routing_address: "" });
-            await hetzner.networks.attachServer(server.provider_id, networkId);
-            routingAddress = await hetzner.networks.getPrivateIpv4(server.provider_id, networkId);
-          }
-          if (routingAddress) db.updateServer(server.id, { routing_address: routingAddress });
-        } catch (networkError) {
-          log("network", `${server.name}: attachment reconciliation failed: ${networkError}`);
-        }
-      } catch (error) {
-        if (!isNotFoundError(error)) {
-          log("server", `${server.name}: observation failed: ${error}`);
-          return;
-        }
-        db.recordServerObservation(server.id, { providerStatus: "missing", available: false });
-        const fresh = db.getServer(server.id);
-        if ((fresh?.unavailable_ticks ?? 0) >= 2) {
-          db.updateServerStatus(server.id, "unavailable");
-          for (const replica of db.getReplicasByServer(server.id)) db.updateReplicaStatus(replica.id, "unhealthy");
-        }
-      }
-    });
-  }
-}
+/** Consecutive failed probes, 30 seconds apart, before a server counts as
+ * down. Long enough to ride out a reboot of Docker or a dropped connection. */
+const UNAVAILABLE_AFTER = 4;
 
-/** Continuously reassert both firewall rules and server attachments. */
-export async function reconcileFirewall(): Promise<void> {
-  const servers = db.getServers().filter((server) =>
-    server.provider_id && server.status !== "cleanup_failed"
-  );
-  if (servers.length === 0) return;
-  if (!await getHetznerToken().catch(() => "")) return;
-  await Promise.all(servers.map(async (server) => {
-    try {
-      const firewallId = await hetzner.ensureFirewall();
-      await withLock(
-        [`server:${server.id}`],
-        "reconcile:firewall",
-        () => hetzner.ensureFirewallAttached(firewallId, server.provider_id),
-      );
-    } catch (error) {
-      log("firewall", `${server.name}: attachment reconciliation failed: ${error}`);
+/**
+ * Probe every server in service and record whether it can run apps. A server
+ * that stays down is taken out of service until a probe succeeds again; its
+ * apps are never moved.
+ *
+ * Deliberately takes no server lock: a probe changes nothing on the server,
+ * and waiting for busy locks would leave exactly the busy servers unobserved.
+ */
+export async function reconcileServers(): Promise<void> {
+  const inService = (status: string) => status === "ready" || status === "unavailable";
+  await Promise.all(db.getServers().filter((server) => inService(server.status)).map(async (snapshot) => {
+    const problem = await probeHost(snapshot);
+    const server = db.getServer(snapshot.id);
+    if (!server || !inService(server.status)) return;
+    const failures = db.recordServerProbe(server.id, problem === null);
+    if (problem === null) {
+      if (server.status === "unavailable") {
+        log("server", `${server.name}: available again`);
+        db.updateServerStatus(server.id, "ready");
+      }
+      return;
+    }
+    log("server", `${server.name}: probe ${failures} failed: ${problem}`);
+    if (failures < UNAVAILABLE_AFTER) return;
+    db.updateServerStatus(server.id, "unavailable");
+    for (const replica of db.getReplicasByServer(server.id)) {
+      if (replica.status !== "paused") db.updateReplicaStatus(replica.id, "unhealthy");
     }
   }));
-  try {
-    await syncPublicPortFirewalls();
-  } catch (error) {
-    log("firewall", `public-ports firewall reconciliation failed: ${error}`);
-  }
 }
 
 type VolumeOwner = {
@@ -173,12 +118,11 @@ export async function reconcileActiveVolumes(): Promise<void> {
           );
           return;
         }
-        const expectedServerId = driver.portable ? server.provider_id : String(server.id);
-        if (volume.attachedServerId && volume.attachedServerId !== expectedServerId) {
-          owner.markDegraded(`volume ${owner.volumeId} is attached to unexpected server ${volume.attachedServerId}`);
+        if (volume.attachment && !isAttachedTo(volume, server.id)) {
+          owner.markDegraded(`volume ${owner.volumeId} is attached to unexpected server ${volume.attachment.label}`);
           return;
         }
-        if (!volume.attachedServerId) await driver.attach(owner.volumeId, server);
+        if (!volume.attachment) await driver.attach(owner.volumeId, server);
         await driver.ensureMount({
           server,
           volumeId: owner.volumeId,

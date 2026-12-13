@@ -13,7 +13,7 @@ import {
   validateBucketName,
 } from "../../engine/object-storage/s3.ts";
 
-const NOT_CONFIGURED = "Hetzner Object Storage is not configured. Add its credentials in Settings → Hetzner.";
+const NOT_CONFIGURED = "Object storage is not configured. Add its S3 credentials in Settings.";
 
 function providerError(error: unknown): Response {
   if (error instanceof S3Error) {

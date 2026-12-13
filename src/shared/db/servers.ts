@@ -3,16 +3,18 @@ import db from "./connection.ts";
 export type ServerRow = {
   id: number;
   name: string;
+  /** Hetzner's id when OCD rented the server there, "" otherwise. Only code
+   * that calls the Hetzner API may read it. */
   provider_id: string;
+  /** Address the panel manages the server at, over SSH. */
   ipv4: string;
   ipv6: string;
   type: string;
   location: string;
   status: string;
   ssh_host_key: string;
-  /** Private-network IPv4 Hetzner assigned; used for fleet routing. */
+  /** IPv4 on the server itself that every other fleet server can reach. */
   routing_address: string;
-  provider_status: string;
   last_observed_at: string | null;
   unavailable_ticks: number;
   created_at: string;
@@ -26,6 +28,12 @@ export function getServers(): ServerRow[] {
 
 export function getServer(id: number): ServerRow | null {
   return db.query("SELECT * FROM servers WHERE id = ?").get(id) as ServerRow | null;
+}
+
+/** Whether OCD rented this server and therefore also deletes the machine. The
+ * operator's own servers only ever leave the fleet. */
+export function isRentedServer(server: ServerRow): boolean {
+  return !!server.provider_id;
 }
 
 export function getServerByProviderId(providerId: string): ServerRow | null {
@@ -91,31 +99,15 @@ export function updateServerHostKey(id: number, hostKey: string): void {
   db.query("UPDATE servers SET ssh_host_key = ? WHERE id = ?").run(hostKey, id);
 }
 
-export function recordServerObservation(
-  id: number,
-  observation: {
-    providerStatus: string;
-    ipv4?: string;
-    ipv6?: string;
-    routingAddress?: string;
-    available: boolean;
-  },
-): void {
-  db.query(
+/** Record a liveness probe. Returns the number of consecutive failures. */
+export function recordServerProbe(id: number, available: boolean): number {
+  const row = db.query(
     `UPDATE servers
-       SET provider_status = ?, last_observed_at = datetime('now'),
-           unavailable_ticks = CASE WHEN ? THEN 0 ELSE unavailable_ticks + 1 END,
-           ipv4 = COALESCE(?, ipv4), ipv6 = COALESCE(?, ipv6),
-           routing_address = COALESCE(?, routing_address)
-     WHERE id = ?`,
-  ).run(
-    observation.providerStatus,
-    observation.available ? 1 : 0,
-    observation.ipv4 ?? null,
-    observation.ipv6 ?? null,
-    observation.routingAddress ?? null,
-    id,
-  );
+       SET last_observed_at = datetime('now'),
+           unavailable_ticks = CASE WHEN ? THEN 0 ELSE unavailable_ticks + 1 END
+     WHERE id = ? RETURNING unavailable_ticks`,
+  ).get(available ? 1 : 0, id) as { unavailable_ticks: number } | null;
+  return row?.unavailable_ticks ?? 0;
 }
 
 // --- Server-level metrics ---

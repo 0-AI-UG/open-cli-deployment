@@ -269,9 +269,9 @@ async function probeServerTraefik(server: ServerAccess): Promise<RemoteProbe> {
 /**
  * Idempotent Traefik install over SSH: run the shared install script
  * (download the pinned release if the installed version differs, static
- * config, acme.json perms, systemd unit, restart). Fresh servers get all of
- * this from cloud-init; this is the reconciler's backfill for servers with a
- * failed cloud-init or an outdated binary.
+ * config, acme.json perms, systemd unit, restart). Panel
+ * bootstrap and the reconciler both use it, the latter to repair a missing or
+ * outdated binary.
  */
 async function installTraefik(server: ServerAccess): Promise<void> {
   log("install", `installing Traefik ${TRAEFIK_VERSION} on ${server.name} (${server.ipv4})`);
@@ -286,7 +286,7 @@ async function installTraefik(server: ServerAccess): Promise<void> {
 
 /**
  * Install Traefik on the panel server by IP. Panel bootstrap calls this before
- * writing the panel vhost — cloud-init no longer installs Traefik anywhere
+ * writing the panel vhost — server setup never installs Traefik
  * (workers stay Traefik-free), so the panel needs an explicit, idempotent
  * install before deployTraefikPanelSite. Thin wrapper over installTraefik that
  * builds the ServerAccess bootstrap can't derive from a panel row yet.
@@ -410,7 +410,7 @@ const traefikTornDown = new Set<string>();
 /**
  * Stop + disable a stray ocd-traefik on a non-panel server. Traefik runs on the
  * panel only now, so any worker still running it (installed by an older
- * cloud-init) is torn down here. Reversible and idempotent: stop+disable only,
+ * OCD version) is torn down here. Reversible and idempotent: stop+disable only,
  * never deleting the binary or /etc/traefik, and `|| true` makes an
  * already-absent unit a no-op success.
  */
@@ -435,7 +435,7 @@ async function teardownWorkerTraefik(server: ServerAccess): Promise<void> {
 /**
  * Stop + disable ocd-traefik on every ready non-panel server. Traefik runs on
  * the panel only, so this removes stray worker instances (installed by an older
- * cloud-init) within one reconciler tick. Partial failure is tolerated — one
+ * OCD version) within one reconciler tick. Partial failure is tolerated — one
  * unreachable server never aborts the rest.
  */
 export async function reconcileWorkerTeardown(): Promise<void> {

@@ -16,18 +16,20 @@
 //     if the panel container is destroyed seconds later.
 import { Resolver, resolve4 } from "node:dns/promises";
 import * as db from "../../shared/db.ts";
-import { hetzner } from "../../shared/hetzner/index.ts";
+import { createHetznerServer, hetzner } from "../hetzner/index.ts";
+import { syncHostFirewalls } from "../host-firewalls.ts";
+import { probeHost } from "../host/probe.ts";
+import { setUpHost } from "../host/setup.ts";
 import {
-  sshExec, waitForServer, captureHostKey, getOrCreateLocalKeyPair,
+  sshExec, waitForSsh, captureHostKey, ensureOcdNetwork, removeContainer,
   pullImmutableImageAndRun, healthCheck, getContainerLogs,
 } from "../../shared/remote/index.ts";
 import { deployTraefikPanelSite, installTraefikOn } from "../scale/traefik-manager.ts";
-import { ensureNetwork as ensureSharedNetwork } from "../network.ts";
 import { handoffDbToVolume } from "./self-deploy.ts";
 import { dockerLoginRegistry } from "../../shared/remote/index.ts";
 import { resolveRegistryCredentialsForImage } from "../registry-config.ts";
 import { DEFAULT_LOG_MAX_FILES, DEFAULT_LOG_MAX_SIZE } from "../../shared/remote/index.ts";
-import { defaultStorageDriver, requireStorageDriver } from "../storage/index.ts";
+import { requireStorageDriver, storageDriverFor } from "../storage/index.ts";
 
 type ProgressFn = (step: string, detail: string) => void;
 
@@ -94,6 +96,74 @@ async function waitForHttps(domain: string, attempts: number): Promise<boolean> 
   return false;
 }
 
+export type PanelServer =
+  | { kind: "rented"; type: string; location: string }
+  | { kind: "existing"; ipv4: string; routingAddress: string; sshHostKey: string };
+
+type DbServer = NonNullable<ReturnType<typeof db.getServer>>;
+
+/** Rent the panel's server. `undo` is registered as soon as it can cost money. */
+async function rentPanelServer(
+  appName: string,
+  spec: Extract<PanelServer, { kind: "rented" }>,
+  onProgress: ProgressFn,
+  onRented: (ipv4: string, undo: () => Promise<void>) => void,
+): Promise<DbServer> {
+  // The bootstrap DB is ephemeral, so it cannot know about a panel a previous
+  // run created. Ask Hetzner rather than silently renting a second server.
+  onProgress("server", "Checking for an existing panel server...");
+  const existing = (await hetzner.listServers()).find((server) => server.name.startsWith(`ocd-${appName}-`));
+  if (existing) {
+    throw new Error(
+      `A panel server already exists (${existing.name} @ ${existing.ipv4}). ` +
+        `Delete it in the Hetzner console before re-running bootstrap.`,
+    );
+  }
+  onProgress("server", "Creating server...");
+  const name = `ocd-${appName}-${Date.now()}`;
+  const created = await createHetznerServer({ name, serverType: spec.type, location: spec.location });
+  onRented(created.ipv4, () => hetzner.deleteServer(created.providerId));
+  onProgress("server", `Server created: ${created.ipv4}`);
+  const row = db.insertServer({
+    name,
+    provider_id: created.providerId,
+    ipv4: created.ipv4,
+    ipv6: created.ipv6,
+    routing_address: created.routingAddress,
+    type: spec.type,
+    location: spec.location,
+    status: "provisioning",
+  });
+  onProgress("provision", "Waiting for server to boot...");
+  await hetzner.waitForRunning(created.providerId, (msg) => onProgress("provision", msg));
+  await waitForSsh(created.ipv4, (msg) => onProgress("provision", msg));
+  const hostKey = await captureHostKey(created.ipv4);
+  if (!hostKey) throw new Error("Could not read the server's SSH host key");
+  db.updateServerHostKey(row.id, hostKey);
+  return db.getServer(row.id)!;
+}
+
+/** Use a server the operator already runs, unless it already holds a panel. */
+async function adoptPanelServer(
+  appName: string,
+  spec: Extract<PanelServer, { kind: "existing" }>,
+  onProgress: ProgressFn,
+): Promise<DbServer> {
+  onProgress("server", `Connecting to ${spec.ipv4}...`);
+  const check = await sshExec(
+    spec.ipv4,
+    `if docker inspect ${appName} >/dev/null 2>&1 || [ -e /var/lib/ocd/volumes/ocd-${appName}-data ]; then echo "this server already has an OCD panel or its data" >&2; exit 1; fi`,
+    spec.sshHostKey,
+  );
+  if (check.exitCode !== 0) throw new Error(`Cannot use ${spec.ipv4}: ${check.stderr.trim()}`);
+  const row = db.insertServer({
+    name: appName, provider_id: "", ipv4: spec.ipv4, ipv6: "", type: "", location: "",
+    routing_address: spec.routingAddress, status: "provisioning",
+  });
+  db.updateServerHostKey(row.id, spec.sshHostKey);
+  return db.getServer(row.id)!;
+}
+
 export type BootstrapPanelOpts = {
   appName: string;
   /** Public domain. When omitted, a `<server-ip>.nip.io` domain is derived
@@ -103,8 +173,8 @@ export type BootstrapPanelOpts = {
   imageRef: string;
   containerPort: number;
   envVars: Record<string, string>;
-  serverType: string;
-  serverLocation: string;
+  /** Where the panel runs: a server to rent from Hetzner, or the operator's own. */
+  server: PanelServer;
   volumeSize: number;
   volumePath: string;
 };
@@ -147,111 +217,54 @@ export async function bootstrapPanel(
   }
 
   // Rollback state
-  let providerServerId: string | undefined;
-  let dbServerId: number | undefined;
+  let undoServer: (() => Promise<void>) | undefined;
+  let server: DbServer | undefined;
   let volumeId: string | undefined;
   let volumeDriverId: string | undefined;
 
-  const compute = hetzner;
-
   try {
-    // 0. Guard against duplicate provisioning. The bootstrap DB is ephemeral
-    //    (the container runs with --rm), so the db.getPanel() check above can't
-    //    catch a panel that a previous run already created. Ask Hetzner
-    //    directly: if a server for this app already exists, refuse rather than
-    //    silently spinning up a second paid server.
-    onProgress("server", "Checking for an existing panel server...");
-    const existing = (await compute.listServers()).find((s) =>
-      s.name.startsWith(`ocd-${opts.appName}-`),
-    );
-    if (existing) {
-      return {
-        ok: false,
-        error:
-          `A panel server already exists (${existing.name} @ ${existing.ipv4}). ` +
-          (domain ? `The panel may already be live at https://${domain}. ` : "") +
-          `Destroy that server in the Hetzner console before re-running bootstrap.`,
-      };
+    // 1. Get a server that answers SSH with a pinned host key.
+    // The record is announced as soon as the address is known, so it can
+    // propagate during setup.
+    const announce = (ipv4: string) => {
+      if (opts.domain) onProgress("dns", `Create an A record at your DNS provider: ${opts.domain} → ${ipv4}`);
+    };
+    if (opts.server.kind === "rented") {
+      server = await rentPanelServer(opts.appName, opts.server, onProgress, (ipv4, undo) => {
+        undoServer = undo;
+        announce(ipv4);
+      });
+    } else {
+      server = await adoptPanelServer(opts.appName, opts.server, onProgress);
+      announce(server.ipv4);
     }
+    const serverIp = server.ipv4;
+    const hostKey = server.ssh_host_key;
 
-    // 1. SSH key + firewall + private network
-    onProgress("server", "Ensuring SSH key + firewall + network...");
-    const { publicKey } = await getOrCreateLocalKeyPair();
-    const [sshKey, firewallId, networkId] = await Promise.all([
-      compute.ensureSshKey("open-cli-deployment", publicKey),
-      compute.ensureFirewall(),
-      ensureSharedNetwork(),
-    ]);
-
-    // 2. Create server
-    onProgress("server", "Creating server...");
-    const serverName = `ocd-${opts.appName}-${Date.now()}`;
-    const dbServer = db.insertServer({
-      name: serverName,
-      provider_id: "",
-      ipv4: "",
-      ipv6: "",
-      type: opts.serverType,
-      location: opts.serverLocation,
-      status: "creating",
-    });
-    dbServerId = dbServer.id;
-
-    const providerServer = await compute.createServer({
-      name: serverName,
-      serverType: opts.serverType,
-      location: opts.serverLocation,
-      sshKeyName: sshKey.name,
-      firewallId,
-      networkId: networkId || undefined,
-      userData: "",
-    });
-    providerServerId = providerServer.providerId;
-    const serverIp = providerServer.ipv4;
-    db.updateServer(dbServer.id, {
-      provider_id: providerServerId,
-      ipv4: serverIp,
-      ipv6: providerServer.ipv6 || "",
-      routing_address: providerServer.routingAddress || "",
-      status: "provisioning",
-    });
-    onProgress("server", `Server created: ${serverIp}`);
-    // Announced now so the record can propagate while the server boots.
-    if (domain) onProgress("dns", `Create an A record at your DNS provider: ${domain} → ${serverIp}`);
-
-    // No domain supplied → derive a self-resolving <ip>.nip.io domain now that
-    // we know the IP, and serve it with Traefik's default (self-signed) cert.
-    // This is the "no domain, no DNS" path; the browser warns on first visit.
+    // No domain supplied → use a self-resolving <ip>.nip.io domain with
+    // Traefik's default (self-signed) certificate; the browser warns.
     if (!domain) {
       domain = `${serverIp.replace(/\./g, "-")}.nip.io`;
       onProgress("server", `No domain supplied — using ${domain} (self-signed TLS)`);
     }
 
-    // 3. Wait for boot + cloud-init
-    onProgress("provision", "Waiting for server to boot...");
-    await compute.waitForRunning(providerServerId, (msg) => onProgress("provision", msg));
-    onProgress("provision", "Waiting for cloud-init...");
-    await waitForServer(serverIp, 30, (msg) => onProgress("provision", msg));
+    // 2. Turn it into an OCD host. Nothing from here on knows its origin.
+    onProgress("provision", "Installing Docker and hardening the server...");
+    await setUpHost(server, (line) => onProgress("provision", line));
+    await ensureOcdNetwork(serverIp, hostKey);
+    const problem = await probeHost(server);
+    if (problem) throw new Error(`The server is not usable: ${problem}`);
+    await syncHostFirewalls({ requiredServerIds: [server.id] });
+    db.updateServerStatus(server.id, "ready");
+    const readyServer = db.getServer(server.id)!;
 
-    const dockerCheck = await sshExec(serverIp, "docker --version");
-    if (dockerCheck.exitCode !== 0) {
-      throw new Error("Server provisioned but Docker is missing — cloud-init failed.");
-    }
-
-    // 4. Capture host key
-    const hostKey = await captureHostKey(serverIp);
-    if (hostKey) db.updateServerHostKey(dbServer.id, hostKey);
-    db.updateServerStatus(dbServer.id, "ready");
-
-    // 5. DNS is always operator-owned. OCD reports the record to create and
+    // 3. DNS is always operator-owned. OCD reports the record to create and
     //    waits for it, but never mutates DNS.
     if (opts.domain) await waitForDns(opts.domain, serverIp, onProgress);
 
-    // 6. Create + mount volume
-    onProgress("artifact", `Creating ${opts.volumeSize}GB persistent volume...`);
-    const readyServer = db.getServer(dbServer.id);
-    if (!readyServer) throw new Error("Panel server disappeared during bootstrap");
-    const storage = defaultStorageDriver();
+    // 4. Create + mount volume
+    onProgress("artifact", `Creating persistent storage...`);
+    const storage = storageDriverFor(readyServer);
     volumeDriverId = storage.id;
     const vol = await storage.create({
       server: readyServer,
@@ -269,14 +282,14 @@ export async function bootstrapPanel(
     const volumeMount = `${hostMountPath}:${opts.volumePath}`;
     onProgress("artifact", `Volume ready (${volumeMount})`);
 
-    // 7. Insert panel row in the BOOTSTRAP DB. Deliberately optimistic:
+    // 5. Insert panel row in the BOOTSTRAP DB. Deliberately optimistic:
     //    status=running, an initial panel_deployment row. The snapshot we
-    //    take in step 8 captures this, so the hosted instance boots already
+    //    take in step 6 captures this, so the hosted instance boots already
     //    knowing who it is. If the subsequent pull/health-check fails we
     //    roll back below and the volume (with snapshot) is destroyed.
     const hostPort = 3001;
     db.insertPanel({
-      server_id: dbServer.id,
+      server_id: server.id,
       name: opts.appName,
       domain: domain,
       image_ref: opts.imageRef,
@@ -296,17 +309,17 @@ export async function bootstrapPanel(
     });
     db.appendPanelDeployLog(`[bootstrap] Panel deployed to ${domain}`);
 
-    // 8. Handoff: snapshot bootstrap DB onto the mounted volume BEFORE the
+    // 6. Handoff: snapshot bootstrap DB onto the mounted volume BEFORE the
     //    hosted container starts (so it opens the handed-off DB on first
     //    boot rather than a fresh one).
     onProgress("artifact", "Handing off DB to hosted volume...");
     await handoffDbToVolume({
       serverIp,
-      hostKey: hostKey || undefined,
+      hostKey: hostKey,
       hostMountPath,
     });
 
-    // 9. Pull exact external image + run container.
+    // 7. Pull exact external image + run container.
     onProgress("artifact", `Pulling ${opts.imageRef}...`);
     await pullImmutableImageAndRun(
       serverIp,
@@ -321,26 +334,23 @@ export async function bootstrapPanel(
       (line) => onProgress("artifact", line),
     );
 
-    // 10. Ingress + TLS: write the panel's own Traefik vhost (panel.yml).
+    // 8. Ingress + TLS: write the panel's own Traefik vhost (panel.yml).
     // The file is owned by bootstrap and never rewritten by app syncs.
     // Every public domain uses HTTP-01. DNS must point at the panel before
     // Let's Encrypt can issue its certificate.
     onProgress("ingress", `Configuring reverse proxy for ${domain}...`);
     const useInternalTls = domain.endsWith(".nip.io");
-    // Traefik runs on the panel ONLY and cloud-init no longer installs it, so
-    // install it here (idempotent) before writing the panel vhost. Docker
-    // readiness was already confirmed above (the docker --version SSH check),
-    // which also proves cloud-init finished and SSH is reachable.
+    // Traefik runs on the panel server only; install it before the vhost.
     onProgress("ingress", "Installing Traefik on the panel server...");
-    await installTraefikOn(serverIp, hostKey || undefined);
+    await installTraefikOn(serverIp, hostKey);
     await deployTraefikPanelSite(
       serverIp,
       domain,
       hostPort,
-      hostKey || undefined,
+      hostKey,
     );
 
-    // 11. Health check. The panel container binds to 127.0.0.1 (pull helper
+    // 9. Health check. The panel container binds to 127.0.0.1 (pull helper
     // default), and the host Traefik reaches it via localhost, so we probe
     // the same address here.
     onProgress("health", "Checking panel health...");
@@ -350,13 +360,13 @@ export async function bootstrapPanel(
       "127.0.0.1",
       hostPort,
       5,
-      hostKey || undefined,
+      hostKey,
     );
     if (!health.healthy) {
       throw new Error(`Panel health check failed: ${health.error || "unknown"}`);
     }
 
-    // 12. Public reachability. The health check above only proves the container
+    // 10. Public reachability. The health check above only proves the container
     //     is up on the server's loopback — it says nothing about whether the
     //     operator can actually reach https://domain. For a real domain, Traefik
     //     cannot issue a Let's Encrypt cert until DNS points at the server, so
@@ -402,29 +412,23 @@ export async function bootstrapPanel(
     onProgress("error", msg);
 
     // Rollback
-    if (volumeId) {
+    if (server && volumeId && volumeDriverId) {
       try {
-        const server = dbServerId ? db.getServer(dbServerId) ?? undefined : undefined;
-        if (volumeDriverId) await requireStorageDriver(volumeDriverId).delete(volumeId, server);
+        await removeContainer(server.ipv4, opts.appName, server.ssh_host_key);
+        await requireStorageDriver(volumeDriverId).delete(volumeId, server);
       } catch (e) {
         log("error", `Rollback: failed to delete volume ${volumeId}: ${e}`);
       }
     }
-    if (providerServerId) {
+    if (undoServer) {
       try {
-        await compute.deleteServer(providerServerId);
+        await undoServer();
       } catch (e) {
-        log("error", `Rollback: failed to delete server ${providerServerId}: ${e}`);
+        log("error", `Rollback: failed to delete the rented server: ${e}`);
       }
     }
-    if (dbServerId) {
-      // Cascades to the panel row via FK ON DELETE CASCADE.
-      try {
-        db.deleteServer(dbServerId);
-      } catch (e) {
-        log("error", `Rollback: failed to delete DB server ${dbServerId}: ${e}`);
-      }
-    }
+    // Cascades to the panel row via FK ON DELETE CASCADE.
+    if (server) db.deleteServer(server.id);
 
     return { ok: false, error: msg };
   }

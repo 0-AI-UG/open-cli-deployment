@@ -12,11 +12,8 @@ import { sweepExpiredProvisionalVolumes } from "./provisional-volume-sweep.ts";
 import { reconcileAllAppDns } from "./dns-reconciler.ts";
 import { reconcilePanelDns } from "./dns-reconciler.ts";
 import { startController, stopControllers } from "./controller-runtime.ts";
-import {
-  reconcileActiveVolumes,
-  reconcileFirewall,
-  reconcileServersAndNetwork,
-} from "./infrastructure-reconciler.ts";
+import { reconcileActiveVolumes, reconcileServers } from "./infrastructure-reconciler.ts";
+import { syncHostFirewalls } from "./host-firewalls.ts";
 import { reconcileAppRuntime } from "./app-runtime-reconciler.ts";
 
 function log(context: string, ...args: unknown[]) {
@@ -245,16 +242,12 @@ export function startReconciler(): void {
     },
   });
   startController({ name: "proxy", intervalMs: 30_000, timeoutMs: 25_000, run: reconcileProxy });
-  startController({
-    name: "network",
-    intervalMs: 30_000,
-    timeoutMs: 25_000,
-    run: async () => { await reconcileServersAndNetwork(); await reconcileNetwork(); },
-  });
+  startController({ name: "servers", intervalMs: 30_000, timeoutMs: 25_000, run: reconcileServers });
+  startController({ name: "network", intervalMs: 30_000, timeoutMs: 25_000, run: reconcileNetwork });
   startController({ name: "ingress", intervalMs: 30_000, timeoutMs: 25_000, run: reconcileTraefik });
   startController({ name: "app-runtime", intervalMs: 60_000, timeoutMs: 50_000, run: reconcileAppRuntime });
   startController({ name: "volumes", intervalMs: 120_000, timeoutMs: 90_000, run: reconcileActiveVolumes });
-  startController({ name: "firewall", intervalMs: 300_000, timeoutMs: 60_000, run: reconcileFirewall });
+  startController({ name: "firewall", intervalMs: 300_000, timeoutMs: 60_000, run: () => syncHostFirewalls() });
   startController({ name: "stuck-operations", intervalMs: 30_000, run: sweepStuckStates });
   startController({ name: "maintenance", intervalMs: 300_000, timeoutMs: 240_000, run: maintenanceTick });
 }

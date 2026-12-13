@@ -4,7 +4,7 @@ import { handleError } from "../lib/utils.ts";
 import * as db from "../../shared/db.ts";
 import { getOperation } from "../../shared/db/operations.ts";
 import { requireStorageDriver } from "../../engine/storage/index.ts";
-import { parseServerProvisioningResourceId } from "../../shared/server-provisioning.ts";
+import { parseServerAddResourceId, parseServerProvisioningResourceId } from "../../shared/server-provisioning.ts";
 import { getS3Credentials } from "../../engine/object-storage/s3.ts";
 import {
   createConfirmation,
@@ -22,6 +22,7 @@ const CONFIRMABLE_ACTIONS = [
   "delete_volume",
   "cancel_operation",
   "create_server",
+  "add_server",
   "create_bucket",
   "delete_bucket",
 ] as const;
@@ -66,10 +67,13 @@ export async function handleCreateConfirmation(request: Request): Promise<Respon
       if (!app) return Response.json({ error: "App not found" }, { status: 404, headers: corsHeaders });
       summary = `Destroy app "${app.name}" (id ${app.id}) — removes its container(s); managed volumes are detached and retained for recovery. DNS is never changed, so remove ${app.domain || "its record"} manually if needed.`;
     } else if (action === "delete_server") {
-      const server = db.getServers().find((row) => String(row.id) === resourceId || row.provider_id === resourceId);
+      const server = db.getServers().find((row) => String(row.id) === resourceId);
       if (!server) return Response.json({ error: "Server not found" }, { status: 404, headers: corsHeaders });
       const apps = db.getApps(server.id);
-      summary = `Permanently delete Hetzner server "${server.name}" (${server.provider_id || `id ${server.id}`}) and destroy ${apps.length} app(s) assigned to it.`;
+      const destroyed = `destroy ${apps.length} app(s) assigned to it`;
+      summary = db.isRentedServer(server)
+        ? `Permanently delete server "${server.name}" (id ${server.id}), including its machine, and ${destroyed}.`
+        : `Remove server "${server.name}" (id ${server.id}) from OCD and ${destroyed}. The machine itself keeps running.`;
     } else if (action === "delete_stack") {
       const s = db.getStack(Number(resourceId));
       if (!s) return Response.json({ error: "Stack not found" }, { status: 404, headers: corsHeaders });
@@ -117,11 +121,15 @@ export async function handleCreateConfirmation(request: Request): Promise<Respon
       if (!plan) return Response.json({ error: "Invalid server provisioning plan" }, { status: 400, headers: corsHeaders });
       summary =
         `Create one billable Hetzner server for ${plan.reason}: ${plan.serverType} in ${plan.location}.`;
+    } else if (action === "add_server") {
+      const plan = parseServerAddResourceId(resourceId);
+      if (!plan) return Response.json({ error: "Invalid server" }, { status: 400, headers: corsHeaders });
+      summary = `Add your server "${plan.name}" (${plan.ipv4}, routing address ${plan.routingAddress}). OCD installs Docker, disables SSH password login and takes over its firewall: only SSH, HTTP(S), the fleet and declared public ports stay reachable.`;
     } else if (action === "create_bucket") {
-      const region = (await getS3Credentials())?.region || "Hetzner Object Storage";
-      summary = `Create private bucket "${resourceId}" in Hetzner Object Storage (${region}). Hetzner billing may apply.`;
+      const endpoint = (await getS3Credentials())?.endpoint || "the configured S3 endpoint";
+      summary = `Create private bucket "${resourceId}" at ${endpoint}. Storage billing may apply.`;
     } else if (action === "delete_bucket") {
-      summary = `Delete empty Hetzner Object Storage bucket "${resourceId}". OCD will refuse to recursively delete objects or versions.`;
+      summary = `Delete empty S3 bucket "${resourceId}". OCD will refuse to recursively delete objects or versions.`;
     } else {
       const op = getOperation(Number(resourceId));
       if (!op) return Response.json({ error: "Operation not found" }, { status: 404, headers: corsHeaders });
