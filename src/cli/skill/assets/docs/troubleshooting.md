@@ -70,10 +70,8 @@ explicit user intent.
 
 Inspect the running panel image digest, its source commit, and the configured
 status of the Infrastructure settings before asking for credentials again. A release
-built from an older committed tree can omit features present in a custom image
-or uncommitted workspace. Existing encrypted keys may still be intact while the
-older code reads a legacy credential location. Check configured status without
-printing credentials.
+built from the committed tree omits features present only in a custom image or
+uncommitted workspace. Check configured status without printing credentials.
 
 The OCD panel repository's `.github/workflows/cd.yml` builds on main pushes and
 releases the resulting digest through `/webhooks/github/panel-release`. This is
@@ -93,8 +91,6 @@ confirmation token. Volume deletion additionally requires typing the exact ID.
 
 ## A local directory was displayed as a paid volume
 
-Current source separates block volumes from local directories in app/server
-Storage. Older panel/CLI versions may mix them and show the manifest's requested
-size as capacity. A `local:<server-id>:<name>` identity is server-local storage;
+A `local:<server-id>:<name>` identity is server-local storage;
 verify its actual mount and host free space. Changing that display does not
 allocate a block volume or move data. See [Storage](scaling-storage-and-placement.md#storage).

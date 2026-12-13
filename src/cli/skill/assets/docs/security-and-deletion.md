@@ -59,8 +59,7 @@ Invariant:
   approval and typing the exact volume ID;
 - the only unattended exception is an expired failed-deploy provisional volume;
   the reconciler rechecks that it has no live OCD owner and is detached,
-  then records the deletion in the permanent audit;
-- legacy `--yes` automation tokens are rejected server-side for every action.
+  then records the deletion in the permanent audit.
 
 Bare authenticated stack/environment/volume DELETE requests are
 rejected. Permanent volume deletion additionally requires typing the exact

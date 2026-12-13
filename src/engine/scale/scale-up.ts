@@ -94,7 +94,7 @@ export async function addReplicas(
     }, (line) => emit("pull", line));
 
     // startAppReplica force-removes any same-named squatter first: a previous
-    // failed scale-up or migration may have left one holding the private-IP
+    // failed scale-up or move may have left one holding the private-IP
     // host port, which would make the run fail with "port already allocated".
     const resolvedEnv = await resolveAppEnvVars(app);
     await startAppReplica(targetServer.ipv4, {

@@ -151,13 +151,6 @@ const resolvePlacementStep: Step<DeployInput, ServerOut> = {
     if (!validation.valid) throw new Error(validation.error);
     await preflightRuntimeEnv(runtimeAppFromRequest(resolveDeployRequestEnvironmentIds(req), req.stack_id ?? null));
 
-    // Hard fleet cap: every app permanently owns one internal ingress port.
-    if (db.countApps() >= db.INTERNAL_PORT_COUNT) {
-      throw new Error(
-        "Fleet limit of 200 apps reached (internal port block 20000-20199 is full). Destroy an app before deploying a new one.",
-      );
-    }
-
     // The declared placement is the whole truth: every named server must
     // exist and be usable. OCD never picks or provisions a server.
     const placement = resolveRequestPlacement(req);
@@ -582,8 +575,7 @@ const pullAndRunContainer: Step<DeployInput, ArtifactOut> = {
 
     // First-deploy path bypasses resolveAppEnvVars (env vars were resolved
     // before the app row existed), so merge the platform OCD_INTERNAL_* vars
-    // here. OCD_DEPLOY_TARGET is platform-owned; legacy OCD_INTERNAL_* values
-    // remain user-overridable.
+    // here. OCD_DEPLOY_TARGET is platform-owned; users may override the rest.
     const appRow = db.getApp(appOut.appId);
     const platform = appRow ? platformEnvVars(appRow) : null;
     const envVars = platform

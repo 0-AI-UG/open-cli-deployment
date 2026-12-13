@@ -18,7 +18,7 @@ export type ProxyApp = {
   appId: number;
   name: string;
   vip: string;
-  /** User-visible ports on the VIP (80/container_port/internal_port…) — DNATed to the listen port, never bound. */
+  /** User-visible ports on the VIP (80/container_port) — DNATed to the listen port, never bound. */
   frontPorts: number[];
   backends: string[];
 };

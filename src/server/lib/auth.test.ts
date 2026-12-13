@@ -12,7 +12,7 @@ function lifetimeDays(token: string): number {
 
 describe("token lifetimes", () => {
   test("keeps browser sessions short", async () => {
-    const token = await createToken({ userId: "user-1", username: "user" });
+    const token = await createToken({ userId: "user-1", username: "user", v: 0 });
     expect(lifetimeDays(token)).toBe(7);
   });
 
@@ -21,6 +21,7 @@ describe("token lifetimes", () => {
       userId: "user-1",
       username: "user",
       client: "cli",
+      v: 0,
     });
     expect(lifetimeDays(token)).toBe(365);
   });

@@ -15,9 +15,6 @@ App and stack deletion always require confirmation in the OCD web UI.`);
 }
 
 export async function deleteCmd(args: string[]): Promise<void> {
-  if (args.includes("--yes") || args.includes("-y")) {
-    throw new Error("--yes has been removed; approve deletion in the web UI");
-  }
   const sub = args[0];
 
   if (sub === "stack") {

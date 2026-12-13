@@ -75,7 +75,6 @@ export function EngineOpLogsPage({ opId }: { opId: number }) {
       <PageHeader
         backHref={`#/engine/op/${opId}`}
         backLabel="Back to operation"
-        eyebrow="Operation logs"
         title={op ? `${op.kind} #${opId}` : `Operation #${opId}`}
         meta={op && (
             <>

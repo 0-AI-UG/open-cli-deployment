@@ -95,8 +95,8 @@ export function resolveConfirmation(
 /**
  * Server-side gate for destructive actions. Stack/environment/volume deletion
  * always requires a server-issued, browser-approved confirmation, including
- * requests made with a web token. Other actions retain the historical
- * CLI-only gate. The code is bound to the exact user/action/resource and is
+ * requests made with a web token. Other actions need
+ * only a CLI token. The code is bound to the exact user/action/resource and is
  * consumed here exactly once.
  */
 export async function enforceConfirmation(

@@ -124,7 +124,6 @@ export function VolumeDetailPage({ volumeId }: { volumeId: string }) {
       <PageHeader
         backHref="#/resources"
         backLabel="Back to resources"
-        eyebrow="Volume"
         title={detail.name}
         meta={<>
           {detail.attached ? <Badge tone="success">Attached</Badge> : <Badge>Not attached</Badge>}

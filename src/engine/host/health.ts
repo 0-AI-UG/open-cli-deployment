@@ -410,7 +410,7 @@ export async function probeAppHealth(
       try {
         const parsed = JSON.parse(app.health_check_expected_statuses);
         if (Array.isArray(parsed) && parsed.every((value) => Number.isInteger(value))) expectedStatuses = parsed;
-      } catch { /* legacy/invalid state falls back to strict HTTP 200 */ }
+      } catch { /* invalid state falls back to strict HTTP 200 */ }
     }
     return healthCheck(
       ip, containerName, bindHost, port, maxAttempts, hostKey,

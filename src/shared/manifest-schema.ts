@@ -10,8 +10,8 @@ import { StorageBindingsSchema } from "./storage-schema.ts";
  *
  * Dependency-light (zod only) so it's safe to import from the compiled CLI
  * bundle. It imports nothing from `./rpc.ts` (that would be a cycle) or
- * `./validate.ts`; instead the numeric bounds/predicates that used to live in
- * `./validate.ts` now live HERE and `./validate.ts` re-exports them.
+ * `./validate.ts`; the numeric bounds/predicates live HERE and
+ * `./validate.ts` re-exports them.
  *
  * The user-facing validators (`validateDeployManifest` / `validateStackManifest`
  * in `./manifest-validate.ts`) run these schemas with `safeParse` and map the
@@ -21,7 +21,7 @@ import { z } from "zod";
 import { volumePlacementError } from "./placement.ts";
 import { PublicPortsSchema, publicPortsAppErrors } from "./public-ports.ts";
 
-// --- numeric bounds + predicates (formerly in ./validate.ts) ----------------
+// --- numeric bounds + predicates ----------------
 
 /** Per-app container memory ceiling bounds (MB). 0 means "platform default". */
 export const MIN_MEMORY_MB = 128;
@@ -203,7 +203,7 @@ const healthCheckSchema = z.object(
   {
     enabled: z.boolean({ error: "expected boolean" }).optional(),
     path: z.string({ error: "expected string" }).optional(),
-    /** Readiness contract. Omit for the legacy enabled/path behavior. */
+    /** Readiness contract. Omitted: http, or container when enabled is false. */
     mode: z.enum(["http", "container", "exec", "heartbeat"], {
       error: 'expected "http" | "container" | "exec" | "heartbeat"',
     }).optional(),

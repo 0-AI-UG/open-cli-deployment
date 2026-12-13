@@ -552,7 +552,6 @@ describe("deploy: private apps", () => {
     const app = db.getApp(out.appId)!;
     expect(app.domain).toBe("");
     expect(app.public).toBe(0);
-    expect(app.internal_port).toBeGreaterThanOrEqual(db.INTERNAL_PORT_BASE);
   });
 
   test("insert_app_row resolves explicit mappings without mutating shared values", async () => {
@@ -840,30 +839,5 @@ describe("deploy step: insert_app_row environments", () => {
     expect(db.getEnvironments().some((e) => e.name === name)).toBe(false);
     expect(out.environmentId).toBeNull();
     expect(out.flatEnvVars).toEqual({});
-  });
-});
-
-// Keep last: fills the whole internal port block (fleet app cap).
-describe("deploy step: resolve_placement fleet cap", () => {
-  test("rejects a deploy once 200 apps exist", async () => {
-    const fillers: number[] = [];
-    try {
-      while (db.countApps() < db.INTERNAL_PORT_COUNT) {
-        const name = `cap-${randomSuffix()}`;
-        fillers.push(db.insertApp({
-          name,
-          domain: `${name}.example.com`,
-          image_ref: "ghcr.io/ocd/test@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-          container_port: 3000,
-          env_vars: "{}",
-        }).id);
-      }
-      const step = stepByName("resolve_placement");
-      const { ctx } = makeCtx({ ...baseReq(`cap-final-${randomSuffix()}`), placement: { "1": 1 } });
-      expect(step.run(ctx, {})).rejects.toThrow(/fleet limit of 200 apps/i);
-    } finally {
-      // Free the block again — later test files share this db.
-      for (const id of fillers) db.deleteApp(id);
-    }
   });
 });

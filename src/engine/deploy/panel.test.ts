@@ -44,12 +44,12 @@ describe("buildPanelReleaseScript", () => {
     pullSleepSeconds: 20,
   };
 
-  test("pulls the prebuilt image and no longer runs docker build", () => {
+  test("pulls the prebuilt image and never builds one", () => {
     const script = buildPanelReleaseScript(base);
     expect(script).toContain("docker pull ghcr.io/0-ai-ug/open-cli-deployment@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
     // The whole point of the change: never build on the panel's own host.
     expect(script).not.toContain("docker build");
-    // And no longer git-pulls the source tree.
+    // And never git-pulls the source tree.
     expect(script).not.toContain("git pull");
   });
 
@@ -62,7 +62,7 @@ describe("buildPanelReleaseScript", () => {
     expect(script).toContain("docker rm -f ocd-panel");
   });
 
-  // A bad migration shipped in a new image took the panel down for ~25 minutes:
+  // A new image that could not boot once took the panel down for ~25 minutes:
   // the swap does `docker rm -f` before starting the replacement, so when the
   // replacement could not boot there was nothing left to serve, and
   // `--restart unless-stopped` crash-looped it forever. The panel also

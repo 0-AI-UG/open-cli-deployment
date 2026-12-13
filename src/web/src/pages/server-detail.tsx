@@ -168,7 +168,6 @@ export function ServerDetailPage({ serverId }: { serverId: number }) {
       <PageHeader
         backHref="#/resources"
         backLabel="Back to infrastructure"
-        eyebrow="Server"
         title={detail.name}
         meta={<>
           <StatusBadge status={detail.status} />

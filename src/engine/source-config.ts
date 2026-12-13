@@ -20,12 +20,10 @@ export async function resolveSourceCredentialsForRepository(
 ): Promise<SourceCredentials> {
   const settings = db.getSettings();
   const token = await secretStore.get("github_build_token");
-  // Older installations stored only a GitHub token. Retain that compatibility
-  // while keeping new/disconnected installations provider-neutral.
-  const configuredHost = (settings.github_build_host || (token ? "github.com" : "")).trim().toLowerCase();
+  const configuredHost = (settings.github_build_host || "").trim().toLowerCase();
   if (!configuredHost || repositoryHost(repository) !== configuredHost) return {};
   return {
-    username: token ? (settings.github_build_username || "x-access-token") : undefined,
+    username: settings.github_build_username || undefined,
     token: token || undefined,
   };
 }

@@ -25,6 +25,8 @@ own and never creates servers: it runs exactly the declared replicas on exactly
 the declared servers. Every named server must exist, be `ready`, and not be a
 dedicated build worker, otherwise the deploy fails. The panel server is a
 valid placement. Create capacity explicitly with `ocd servers create`.
+Apps with `public_ports` run exactly one replica per placed server, because
+their container binds the server's own ports.
 
 Convergence is per server. Missing replicas start on their declared server and
 surplus ones are removed. When a placement drops a server, its replicas are
@@ -53,7 +55,7 @@ volume app with a different placement server fails and asks for `ocd move`.
 
 Declare the primary `volume` in the manifest. The field is required: `null` means no attached volume, an object without
 `id` means an OCD-managed volume, and an object with `id` adopts that exact
-Hetzner volume. `ocd deploy` is the only topology/size/path mutation path.
+volume. `ocd deploy` is the only topology/size/path mutation path.
 
 Use `ocd volumes` and `ocd resources` only to inspect volumes, browse files,
 review deletion audit records, or permanently delete
@@ -61,7 +63,9 @@ an unused volume. The browser shows manifest intent and observed attachment as
 separate read-only state; it has no volume controls.
 
 There are two drivers. `hetzner-block` is a Hetzner volume that can be detached
-and moved to another server. `local-directory` is a server-local directory.
+and moved to another Hetzner server in the same location; it is the default on
+servers OCD rented there. `local-directory` is a server-local directory, the
+default on every other server.
 Inspect the actual driver and mount
 instead of inferring it from the server's location or a manifest size.
 Server-local directories live under `/var/lib/ocd/volumes`; they survive
@@ -72,8 +76,8 @@ server with `ocd move`.
 
 ### Inventory and disk usage
 
-- Infrastructure → Volumes and `ocd volumes` list Hetzner volumes only,
-  with capacity, attachment and estimated Hetzner cost. A successful Hetzner
+- Infrastructure → Volumes and `ocd volumes` list block volumes only,
+  with capacity, attachment and estimated cost. A successful
   listing excludes stale records for disks that no longer exist.
 - App → Storage and `ocd app show <app> --storage` show persistent mounts and
   measured usage; the CLI also shows image storage.
@@ -89,8 +93,8 @@ capacity. Inspect server free space because images and other workloads share it.
 
 Verify `SHOW data_directory` and its mount after deploying or consolidating a
 database. A host directory is persistent across containers but does not provide
-an independently detachable Hetzner volume. Preserve the requested storage type
-when migrating; choosing a separate Hetzner volume requires the `hetzner-block`
+an independently detachable volume. Preserve the requested storage type
+when migrating; choosing a separate volume requires the `hetzner-block`
 driver and confirmation of the actual volume attachment.
 
 An app with a primary volume must be placed on exactly one server with one

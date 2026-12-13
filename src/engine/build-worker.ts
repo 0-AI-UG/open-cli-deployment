@@ -9,7 +9,6 @@ export const BUILD_PLATFORM = "linux/amd64";
 export const BUILDX_BUILDER = "ocd-worker";
 const WORKER_DIR = "/opt/ocd-build-worker";
 export const BUILD_LOCK = `${WORKER_DIR}/build.lock`;
-const LEGACY_RUNNER_DIR = "/opt/ocd-actions-runner";
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
@@ -75,22 +74,10 @@ export function normalizeBuildWorkerName(value: string): string {
   return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name) ? name : "";
 }
 
-export function buildInstallWorkerScript(removalToken = ""): string {
-  const token = shellQuote(removalToken.trim());
+export function buildInstallWorkerScript(): string {
   return [
     "set -euo pipefail",
     "export DEBIAN_FRONTEND=noninteractive",
-    `if [ -f ${LEGACY_RUNNER_DIR}/.runner ]; then`,
-    `  removal_token=${token}`,
-    "  if [ -z \"$removal_token\" ]; then echo 'GitHub runner removal token required for conversion' >&2; exit 42; fi",
-    `  systemctl stop ocd-github-runner.service 2>/dev/null || true`,
-    `  cd ${LEGACY_RUNNER_DIR}`,
-    "  runuser -u ocd-runner -- ./config.sh remove --token \"$removal_token\"",
-    "fi",
-    "systemctl disable --now ocd-github-runner.service 2>/dev/null || true",
-    "rm -f /etc/systemd/system/ocd-github-runner.service",
-    `rm -rf ${LEGACY_RUNNER_DIR}`,
-    "systemctl daemon-reload",
     "apt-get update -qq",
     "apt-get install -y -qq git jq unzip ca-certificates curl util-linux",
     "docker buildx version >/dev/null",

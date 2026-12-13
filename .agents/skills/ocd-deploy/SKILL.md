@@ -5,10 +5,11 @@ description: Build, deploy, configure, operate, recover, and troubleshoot applic
 
 # OCD Deploy
 
-Use the `ocd` CLI for Open CLI Deployment panels. OCD runs on Hetzner Cloud and owns HTTPS
+Use the `ocd` CLI for Open CLI Deployment panels. OCD runs on any Debian or Ubuntu servers and owns HTTPS
 Git checkout, BuildKit image creation, immutable OCI publication, manifest
 reconciliation, and runtime rollout. GitHub signed push webhooks are an optional
-trigger integration; GitHub Actions is not part of app delivery.
+trigger integration. Optional GitHub Actions CI runners can run checks
+and gate repository delivery; OCD still owns image builds and runtime rollout.
 
 ## Safety contract
 
@@ -24,7 +25,7 @@ trigger integration; GitHub Actions is not part of app delivery.
 - Before panel upgrades, back up the database, verify current image digests,
   and ensure the release commit contains the features running in production.
 - For persistent data, inspect the actual driver and mount; a local directory
-  is not a separately billed Hetzner volume or an enforced size reservation.
+  is not a separately billed volume or an enforced size reservation.
 - Do not delete, purge, migrate, or recover resources
   without explicit user intent.
 
@@ -57,14 +58,15 @@ does not read a manifest.
 Private Git checkout and registry push/pull credentials are explicit scoped
 connections, configured with `ocd source login` and `ocd registry login` or the
 panel connection cards. Public repositories need no Git token. DNS remains
-operator-managed; OCD only displays records. Servers, volumes, and object
-storage are Hetzner Cloud resources managed by OCD.
+operator-managed; OCD only displays records. Servers are the operator's
+own or rented from Hetzner Cloud by OCD; object storage is any S3-compatible service.
 
 ## Typical workflow
 
 ```bash
 ocd bootstrap
 ocd login https://panel.example.com
+ocd init
 ocd doctor
 ocd manifest validate .ocd-deploy.json
 ocd deploy --dry-run
@@ -91,6 +93,7 @@ OCD without GitHub Actions minutes.
 ```text
 ocd bootstrap [--domain=HOSTNAME] [--app-domain=SUFFIX]
     [--server-type=TYPE] [--location=LOCATION]
+ocd init [--image=REF] [--port=PORT] [--server=NAME]
 ocd deploy [manifest] [--commit=sha] [--app=EXISTING_APP]
     [--dry-run] [--config-only]
 ocd deploy stack [manifest] [--config-only] [--commit=sha]
@@ -98,6 +101,7 @@ ocd release <app> --image <repository@sha256:digest> [--commit <sha>]
 ocd doctor [manifest]
 ocd registry <status|login|logout>
 ocd source <status|login|logout>
+ocd ci <connect|install|ls|status|drain|resume|retry|remove|checks>
 ocd runners ls
 ocd runners install --server=<name|id> [--name=X]
 ocd runners sources
@@ -138,12 +142,13 @@ OCD injects topic-scoped publish/subscribe tokens; use
 - [App manifest](docs/app-manifest.md)
 - [Stack manifest](docs/stack-manifest.md)
 - [Build workers and webhooks](docs/build-workers-and-webhooks.md)
+- [GitHub Actions CI runners](docs/ci-runners.md)
 - [Immutable images and health](docs/immutable-images-and-health.md)
 - [Releases](docs/releases.md)
 - [CLI reference](docs/cli-reference.md)
 - [Environments and secrets](docs/environments-and-secrets.md)
 - [Networking and ingress](docs/networking-and-ingress.md)
-- [Hetzner infrastructure](docs/hetzner-infrastructure.md)
+- [Servers](docs/servers.md)
 - [Scaling, storage, and placement](docs/scaling-storage-and-placement.md)
 - [Operations, database recovery, and panel backups](docs/operations-and-recovery.md)
 - [Security and deletion](docs/security-and-deletion.md)

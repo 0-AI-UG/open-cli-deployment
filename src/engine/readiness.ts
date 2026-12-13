@@ -49,9 +49,9 @@ export async function inspectDeployReadiness(input: {
   const registryPassword = await secretStore.get("oci_registry_password");
   const registryConfigured = !!(scope && settings.oci_registry_username && registryPassword);
   const coversTarget = input.image ? imageMatchesRegistryScope(input.image, scope) : null;
-  const sourceHost = (settings.github_build_host || "github.com").toLowerCase();
+  const sourceHost = (settings.github_build_host || "").toLowerCase();
   const sourceToken = await secretStore.get("github_build_token");
-  const sourceConfigured = !!sourceToken;
+  const sourceConfigured = !!(sourceHost && sourceToken);
   const coversRepository = input.repository
     ? repositoryHost(input.repository) === sourceHost
     : null;

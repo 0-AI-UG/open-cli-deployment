@@ -186,9 +186,6 @@ async function volumeDeletionAudit(): Promise<void> {
 }
 
 async function deleteResource(args: string[]): Promise<void> {
-  if (args.includes("--yes") || args.includes("-y")) {
-    throw new Error("--yes has been removed; approve resource deletion in the web UI");
-  }
   const type = args[0];
   const id = args[1];
   if (!type || !id || !["server", "volume"].includes(type)) {

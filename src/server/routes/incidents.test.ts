@@ -18,7 +18,7 @@ test("incidents open and resolve without ntfy, remain in history", async () => {
 
   saveSetting("panel_backup_enabled", "0");
   await alertTick();
-  const token = await createToken({ userId, username: "test-user" });
+  const token = await createToken({ userId, username: "test-user", v: 0 });
   const headers = { authorization: `Bearer ${token}` };
   const list = await handleListIncidents(new Request("http://localhost/api/incidents?status=resolved", { headers }));
   expect(list.status).toBe(200);
@@ -37,7 +37,7 @@ test("every signed-in user sees and resolves every incident", async () => {
     { key: `app:${app.id}`, title: "App unhealthy", path: `/apps/${app.id}` },
     { key: "backup:failed", title: "Panel backup failed", path: "/settings?section=panel" },
   ], Date.now());
-  const token = await createToken({ userId: "incident-viewer", username: "incident-viewer" });
+  const token = await createToken({ userId: "incident-viewer", username: "incident-viewer", v: 0 });
   const headers = { authorization: `Bearer ${token}` };
   const response = await handleListIncidents(new Request("http://localhost/api/incidents", { headers }));
   expect(response.status).toBe(200);
@@ -53,7 +53,7 @@ test("pagination and counts cover all incidents and filters reject invalid input
   db.query("DELETE FROM panel_incident_history").run();
   const insert = db.query("INSERT INTO panel_incident_history VALUES (?, 'backup:failed', 'Backup failed', '/settings?section=panel', ?, ?, ?)");
   for (let i = 0; i < 55; i++) insert.run(`page-${i}`, i, i, i < 3 ? i + 1 : null);
-  const token = await createToken({ userId, username: "test-user" });
+  const token = await createToken({ userId, username: "test-user", v: 0 });
   const headers = { authorization: `Bearer ${token}` };
   const list = async (query: string) => handleListIncidents(new Request(`http://localhost/api/incidents?${query}`, { headers }));
   const first = await (await list("status=active")).json();
@@ -71,7 +71,7 @@ test("pagination and counts cover all incidents and filters reject invalid input
 
 test("manual resolution persists across monitoring, is idempotent, and allows later recurrences", async () => {
   const userId = seedTestUser();
-  const headers = { authorization: `Bearer ${await createToken({ userId, username: "test-user" })}` };
+  const headers = { authorization: `Bearer ${await createToken({ userId, username: "test-user", v: 0 })}` };
   const condition = { key: "backup:manual-test", title: "Backup failed", path: "/settings?section=panel" };
   const now = Date.now();
   reconcileIncidents([condition], now);

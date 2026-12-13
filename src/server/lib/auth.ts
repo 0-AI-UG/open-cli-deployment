@@ -6,7 +6,7 @@ import { getJwtSecret } from "../../shared/secret-store.ts";
 export interface TokenPayload {
   userId: string;
   username: string;
-  v?: number; // token_version for session revocation (optional for backward compat)
+  v: number; // token_version, for session revocation
   client?: "cli"; // browser tokens omit this; CLI tokens carry their origin
 }
 
@@ -28,7 +28,7 @@ export async function authenticateRequest(request: Request): Promise<TokenPayloa
     // Validate token_version to support sign-out-all / password-reset revocation
     const user = getUserById(p.userId);
     if (!user) throw new AuthError("Unauthorized");
-    if (typeof p.v === "number" && user.token_version !== undefined && p.v < user.token_version) {
+    if (p.v !== user.token_version) {
       throw new AuthError("Unauthorized");
     }
     return p;
@@ -67,7 +67,7 @@ export async function verifyTempToken(token: string): Promise<string> {
     // Validate token_version to kill in-flight 2FA flows after a bump
     const user = getUserById(userId);
     if (!user) throw new AuthError("Invalid token");
-    if (typeof p.v === "number" && user.token_version !== undefined && p.v < user.token_version) {
+    if (p.v !== user.token_version) {
       throw new AuthError("Invalid token");
     }
     return userId;

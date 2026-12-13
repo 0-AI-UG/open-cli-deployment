@@ -117,8 +117,7 @@ export function clearReplicaAttestation(id: number): void {
   ).run(id);
 }
 
-/** Absolute resource figures collected alongside the percentages. Optional so
- *  older callers/tests that only care about the percentages stay valid. */
+/** Absolute resource figures collected alongside the percentages. */
 export type ResourceUsage = {
   cpuLimitCores: number;
   memoryUsedMb: number;

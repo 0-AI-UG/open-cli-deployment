@@ -34,10 +34,8 @@ export function appReplicaRunOpts(
 ) {
   return {
     containerName: opts.containerName,
-    // Candidate rollouts have pulled an exact digest that is intentionally
-    // newer than deployment history.  Let that forward image bypass the
-    // historical lookup; otherwise the first clean-cut release of a legacy
-    // multi-replica app fails while replacing its extra replicas.
+    // Candidate rollouts have pulled an exact digest that is newer than the
+    // deployment history, so it bypasses the history lookup.
     image: opts.imageRef ?? latestDesiredImage(app),
     appName: app.name,
     // Initial deploys use startAppReplica's canonical ocd-net default. Keep

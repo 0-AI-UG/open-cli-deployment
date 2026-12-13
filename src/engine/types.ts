@@ -3,8 +3,8 @@ import type { OperationRow } from "../shared/db/operations.ts";
 /**
  * Signals that a forward-step probe found an unsafe state and `run` must not
  * be attempted. Use this for validation failures such as ownership conflicts
- * or resource-name collisions. Ordinary probe errors remain best-effort for
- * backwards compatibility and fall through to `run`.
+ * or resource-name collisions. Other probe errors are inconclusive
+ * and fall through to `run`.
  */
 export class FatalProbeError extends Error {
   override readonly name = "FatalProbeError";

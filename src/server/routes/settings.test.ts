@@ -98,7 +98,7 @@ describe("handleSaveSettings: plain db settings", () => {
 
   test("rejects removed provider and DNS settings instead of persisting them", async () => {
     for (const key of ["provider_token", "compute_provider", "dns_provider", "dns_zone_id", "dns_zone_name", "infrastructure_provisioner", "infrastructure_token", "object_storage_access_key"]) {
-      const r = await handleSaveSettings(req({ [key]: "legacy-value" }));
+      const r = await handleSaveSettings(req({ [key]: "some-value" }));
       expect(r.status).toBe(400);
       expect(db.getSettings()[key]).toBeUndefined();
     }

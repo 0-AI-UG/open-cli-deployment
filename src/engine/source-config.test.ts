@@ -36,11 +36,4 @@ describe("source credential resolution", () => {
       .toEqual({});
   });
 
-  test("keeps legacy token-only GitHub installations working", async () => {
-    db.saveSetting("github_build_host", "");
-    db.saveSetting("github_build_username", "");
-    await secretStore.set("github_build_token", "legacy-secret");
-    expect(await resolveSourceCredentialsForRepository("https://github.com/acme/app.git"))
-      .toEqual({ username: "x-access-token", token: "legacy-secret" });
-  });
 });

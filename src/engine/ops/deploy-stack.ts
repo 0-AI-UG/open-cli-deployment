@@ -60,21 +60,14 @@ function selectedApps(req: DeployStackInput): DeployStackInput["apps"] {
   return req.apps.filter((app) => selected.has(app.key));
 }
 
-/**
- * Topo-sort app keys into dependency levels. Throws on a cycle.
- */
-/** True when deploying `newAppCount` additional apps would push the fleet past
- *  its internal-port cap. Pure arithmetic so the guard is unit-testable without
- *  materializing hundreds of app rows (which would trip the port allocator). */
-export function portCapacityExceeded(existingAppCount: number, newAppCount: number, cap: number): boolean {
-  return existingAppCount + newAppCount > cap;
-}
-
 function appDependencies(app: { needs?: string[]; env?: import("../../shared/rpc.ts").DeployRequest["env"] }): string[] {
   return [...new Set([...(app.needs ?? []), ...Object.values(app.env ?? {}).flatMap((value) =>
     typeof value !== "string" && value.from.startsWith("apps.") ? [value.from.split(".")[1]] : [])])];
 }
 
+/**
+ * Topo-sort app keys into dependency levels. Throws on a cycle.
+ */
 export function topoLevels(apps: Array<{ key: string; needs?: string[]; env?: import("../../shared/rpc.ts").DeployRequest["env"] }>): string[][] {
   const appKeys = new Set(apps.map((a) => a.key));
   const deps = new Map<string, Set<string>>();
@@ -106,7 +99,7 @@ function childByKey(opId: number): Map<string, OperationRow> {
 
 // --- Steps -----------------------------------------------------------------
 
-type ValidatePlanOut = { levels: string[][]; newApps: number };
+type ValidatePlanOut = { levels: string[][] };
 
 const validatePlan: Step<DeployStackInput, ValidatePlanOut> = {
   name: "validate_plan",
@@ -150,15 +143,7 @@ const validatePlan: Step<DeployStackInput, ValidatePlanOut> = {
     topoLevels(req.apps);
     const activeApps = selectedApps(req);
     const levels = topoLevels(activeApps);
-    const newApps = activeApps.filter(
-      (app) => !db.getAppByName(memberName(req.name, app.key)),
-    ).length;
-    if (portCapacityExceeded(db.countApps(), newApps, db.INTERNAL_PORT_COUNT)) {
-      throw new Error(
-        `Stack needs ${newApps} new app port(s) but only ${db.INTERNAL_PORT_COUNT - db.countApps()} of the ${db.INTERNAL_PORT_COUNT} fleet internal ports remain. Destroy an app or shrink the stack.`,
-      );
-    }
-    return { levels, newApps };
+    return { levels };
   },
 };
 
@@ -185,17 +170,6 @@ const plan: Step<DeployStackInput, PlanOut> = {
     // Topo-sort (also detects cycles) before touching any state.
     const activeApps = selectedApps(req);
     const levels = (prior["validate_plan"] as ValidatePlanOut | undefined)?.levels ?? topoLevels(activeApps);
-
-    // Capacity pre-check: only apps not already present as `<stack>-<key>`
-    // consume a new internal port.
-    const newApps = activeApps.filter(
-      (a) => !db.getAppByName(memberName(req.name, a.key)),
-    ).length;
-    if (portCapacityExceeded(db.countApps(), newApps, db.INTERNAL_PORT_COUNT)) {
-      throw new Error(
-        `Stack needs ${newApps} new app port(s) but only ${db.INTERNAL_PORT_COUNT - db.countApps()} of the ${db.INTERNAL_PORT_COUNT} fleet internal ports remain. Destroy an app or shrink the stack.`,
-      );
-    }
 
     // The manifest selects an existing environment; deployment never writes values.
     const envId = req.environment_id ?? null;

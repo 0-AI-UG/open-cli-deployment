@@ -291,9 +291,6 @@ function parseOpId(args: string[], usageLine: string): number {
 }
 
 async function opsCancel(args: string[]): Promise<void> {
-  if (args.includes("--yes") || args.includes("-y")) {
-    throw new Error("--yes has been removed; approve cancellation in the web UI");
-  }
   const id = parseOpId(args, "Usage: ocd ops cancel <id>");
   const confirmation = await webConfirm(
     "cancel_operation",

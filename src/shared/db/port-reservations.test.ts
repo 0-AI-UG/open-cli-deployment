@@ -24,7 +24,7 @@ describe("transactional host-port reservations", () => {
       serverId: server.id,
       bindAddress: server.routing_address,
       hostPort: 10008,
-      ownerType: "migration",
+      ownerType: "move",
       ownerId: "op:1",
     });
 
@@ -32,16 +32,16 @@ describe("transactional host-port reservations", () => {
       serverId: server.id,
       bindAddress: server.routing_address,
       hostPort: 10008,
-      ownerType: "migration",
+      ownerType: "move",
       ownerId: "op:2",
-    })).toThrow(/already reserved.*migration:op:1/i);
+    })).toThrow(/already reserved.*move:op:1/i);
 
     db.releaseHostPortReservation(first.id);
     const retry = db.reserveHostPort({
       serverId: server.id,
       bindAddress: server.routing_address,
       hostPort: 10008,
-      ownerType: "migration",
+      ownerType: "move",
       ownerId: "op:2",
     });
     expect(retry.owner_id).toBe("op:2");
@@ -70,7 +70,7 @@ describe("transactional host-port reservations", () => {
       serverId: server.id,
       bindAddress: server.routing_address,
       hostPort: 10009,
-      ownerType: "migration",
+      ownerType: "move",
       ownerId: "op:3",
     })).toThrow(/reserved by replica/i);
   });

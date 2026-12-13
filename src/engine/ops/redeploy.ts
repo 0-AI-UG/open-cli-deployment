@@ -44,8 +44,6 @@ type RedeployInput = {
   /** Optional source provenance supplied by external CI. Never used to fetch source. */
   gitCommit?: string;
   candidate?: DeployRequest;
-  /** Release-only bridge for an unchanged migration-97 volume sentinel. */
-  allowUnchangedLegacyVolumeIntent?: boolean;
 };
 
 type SetDeployingOut = { previousStatus: string };
@@ -460,7 +458,6 @@ const commitCandidateConfig: Step<RedeployInput, { committed: boolean; configRev
     const changes = await applyAppConfig(before.id, ctx.input.candidate, {
       userId: ctx.input.userId,
       log: (line) => ctx.log(`[config] ${line}`),
-      allowUnchangedLegacyVolumeIntent: ctx.input.allowUnchangedLegacyVolumeIntent,
       forceRevision: true,
     });
     await commitManifestDeliverySource(before.id, ctx.input.candidate.delivery_source);

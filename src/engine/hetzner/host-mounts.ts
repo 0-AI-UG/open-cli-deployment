@@ -1,11 +1,7 @@
 // Bind-mount management for Hetzner-attached volumes.
 //
-// Background: Hetzner attaches volumes with `automount: true`, which lands the
-// real device at `/mnt/HC_Volume_${volumeId}`. Apps historically
-// referenced `/mnt/ocd-${name}-data` on the root filesystem, so Docker bind
-// mounts silently wrote to the root disk instead of the persistent volume.
-//
-// The fix is to layer a bind mount from `/mnt/HC_Volume_${volumeId}` onto the
+// Hetzner attaches volumes with `automount: true`, which lands the real device
+// at `/mnt/HC_Volume_${volumeId}`. We layer a bind mount from `/mnt/HC_Volume_${volumeId}` onto the
 // `/mnt/ocd-*-data` path used by Docker, persisted via a tagged fstab block so
 // it survives reboot.
 //
@@ -140,21 +136,15 @@ export async function ensureVolumeBindMount(opts: EnsureOpts): Promise<void> {
       );
     }
 
-    // Historical OCD releases created the friendly /mnt/ocd-*-data directory
-    // without binding the attached Hetzner device onto it. Docker then wrote
-    // live data to the root filesystem. A blind mount here would hide that
-    // data behind an empty volume. Fail closed and let a migration-aware path
-    // stop the workload, rsync + verify the data, and only then install the
-    // bind. Fresh deploy targets are empty and continue automatically.
-    const legacyProbe = await exec(
+    // A bind mount would hide anything already in the target directory, so
+    // refuse rather than make data on the root disk disappear.
+    const contents = await exec(
       serverIp,
       hostKey,
       `find ${hostMountPath} -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null`,
     );
-    if (legacyProbe.stdout.trim()) {
-      throw new Error(
-        `Legacy data migration required before binding ${hc} over non-empty ${hostMountPath}`,
-      );
+    if (contents.stdout.trim()) {
+      throw new Error(`Refusing to bind ${hc} over non-empty ${hostMountPath}`);
     }
     const bind = await exec(serverIp, hostKey, `mount --bind ${hc} ${hostMountPath}`);
     if (bind.exitCode !== 0) {
@@ -233,51 +223,4 @@ export async function removeVolumeBindMount(opts: RemoveOpts): Promise<void> {
   } catch (err) {
     log(`rmdir ${hostMountPath} failed (continuing): ${err}`);
   }
-}
-
-export type StatusOpts = {
-  serverIp: string;
-  hostKey?: string;
-  hostMountPath: string;
-  expectedVolumeId?: string | number;
-  blockName?: string;
-};
-
-export type BindStatus = {
-  mounted: boolean;
-  sourceDevice: string | null;
-  fstabPresent: boolean;
-  matchesExpectedVolume: boolean | null;
-};
-
-/**
- * Probe the current bind status without mutating anything. Useful for
- * migration scripts and operational diagnostics.
- */
-export async function bindMountStatus(opts: StatusOpts): Promise<BindStatus> {
-  const { serverIp, hostKey, hostMountPath } = opts;
-
-  const mountProbe = await exec(serverIp, hostKey, `findmnt -no SOURCE ${hostMountPath} 2>/dev/null || true`);
-  const sourceDevice = mountProbe.stdout.trim() || null;
-
-  const marker = opts.blockName ? `# BEGIN ocd-bind ${opts.blockName}` : "# BEGIN ocd-bind";
-  const fstabProbe = await exec(serverIp, hostKey, `grep -q ${JSON.stringify(marker)} /etc/fstab && echo yes || echo no`);
-  const fstabPresent = fstabProbe.stdout.trim() === "yes";
-
-  let matchesExpectedVolume: boolean | null = null;
-  if (opts.expectedVolumeId !== undefined) {
-    const hc = hetznerMountPath(opts.expectedVolumeId);
-    const expectedProbe = await exec(serverIp, hostKey, `findmnt -no SOURCE ${hc} 2>/dev/null || true`);
-    const expectedSource = expectedProbe.stdout.trim();
-    matchesExpectedVolume = !!sourceDevice && !!expectedSource && (
-      sourceDevice === expectedSource || sourceDevice === hc || sourceDevice.startsWith(`${hc}[`)
-    );
-  }
-
-  return {
-    mounted: sourceDevice !== null,
-    sourceDevice,
-    fstabPresent,
-    matchesExpectedVolume,
-  };
 }

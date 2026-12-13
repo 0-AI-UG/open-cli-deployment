@@ -315,7 +315,7 @@ describe("validateDeployManifest", () => {
     expect(() => validateDeployManifest({ volume: null, placement: { "server-2": 1 }, name: "web", build: BUILD }, "a/.ocd-deploy.json")).not.toThrow();
   });
 
-  test("legacy top-level `environments` key is rejected", () => {
+  test("top-level `environments` key is rejected", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     expect(() =>
       validateDeployManifest(
@@ -377,7 +377,7 @@ describe("validateStackManifest", () => {
     ).toThrow(/apps\.web\.manifest: expected a manifest path string, got number \(5\)/);
   });
 
-  test("unknown top-level key fails unless compatibility is explicit", () => {
+  test("unknown top-level key fails unless allowUnknown is set", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     expect(() =>
       validateStackManifest({ name: "s", apps: { web: { manifest: "w" } }, extra: true }, "ocd-stack.json"),

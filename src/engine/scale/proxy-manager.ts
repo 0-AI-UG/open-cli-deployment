@@ -109,7 +109,7 @@ export function isSupersededProxyBinary(file: string, desiredVersion: string): b
 
 /** Steady-state cleanup matters because a fully converged fleet never calls
  * buildProxyBinary, so cleanup tied only to cache hits/builds leaves every
- * historical ~100 MB binary on the persistent panel volume forever. */
+ * superseded ~100 MB binary on the persistent panel volume forever. */
 async function pruneProxyBuildCache(): Promise<void> {
   const desiredVersion = await desiredProxyVersion();
   try {
@@ -321,7 +321,7 @@ type ProxyProbe = {
   unitSha: string;
   configSha: string;
   /** Live /status snapshot piggybacked on the probe round trip; null when the
-   *  proxy isn't serving its status endpoint (down, or an older binary). */
+   *  proxy isn't serving its status endpoint. */
   status: ProxyStatus | null;
 };
 

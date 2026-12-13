@@ -99,7 +99,7 @@ async function ensureVolumeOwnershipWithSsh(
  *    already holds user-owned data is a harmless no-op and nested ownership is
  *    never clobbered.
  *  - if the runtime uid can't be resolved (e.g. no `id` in a distroless image),
- *    we log and leave the mount as-is — no worse than before this fix.
+ *    we log and leave the mount as-is.
  *
  * A genuine chown failure (non-zero exit) is surfaced: that's an unexpected
  * host error, and letting it through only to fail later as an opaque
@@ -123,8 +123,7 @@ export type StartAppReplicaOpts = {
   bindAddr: string;
   hostPort: number;
   containerPort: number;
-  /** Docker network. Defaults to "ocd-net"; pass null for the default bridge
-   *  (replicas historically don't join ocd-net). */
+  /** Docker network. Defaults to "ocd-net"; pass null for the default bridge */
   network?: string | null;
   /** Override internal app aliases. */
   extraHosts?: Array<{ hostname: string; address: string }>;
@@ -232,7 +231,7 @@ export async function startAppReplicaWithSsh(
   try {
     const current = JSON.parse(rawLabels || "{}");
     same = running === "true" && Object.entries(labels).every(([key, value]) => current?.[key] === value);
-  } catch { /* remove malformed/legacy container */ }
+  } catch { /* not an OCD revision: replace it */ }
   if (same) {
     log("run", `Adopted existing attested container ${opts.containerName}`);
     return { containerId: existingId || opts.containerName };

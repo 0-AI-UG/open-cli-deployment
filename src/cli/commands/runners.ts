@@ -63,16 +63,11 @@ async function listWorkers(): Promise<void> {
 
 async function installWorker(args: string[]): Promise<void> {
   const serverRef = valueFlag(args, "server");
-  const tokenEnv = valueFlag(args, "removal-token-env") || "GITHUB_RUNNER_REMOVE_TOKEN";
-  if (!serverRef) throw new Error("Usage: ocd runners install --server=<name|id> [--name=X] [--removal-token-env=GITHUB_RUNNER_REMOVE_TOKEN]");
+  if (!serverRef) throw new Error("Usage: ocd runners install --server=<name|id> [--name=X]");
   const server = await resolveServer(serverRef);
-  const removalToken = args.includes("--removal-token-stdin")
-    ? (await Bun.stdin.text()).trim()
-    : process.env[tokenEnv]?.trim();
   const result = await post<{ op_id: number }>("/api/runners", {
     server_id: server.id,
     name: valueFlag(args, "name"),
-    removal_token: removalToken || undefined,
   });
   const operation = await followOp(result.op_id);
   if (!operation.ok) throw new Error(operation.error || "Build-worker installation failed");
@@ -148,9 +143,7 @@ ${BOLD}Commands:${RESET}
       List OCD BuildKit workers and disk headroom.
 
   install --server=X [--name=X]
-      [--removal-token-env=GITHUB_RUNNER_REMOVE_TOKEN]
-      Reserve an empty server and install the OCD build worker. The one-time
-      removal token is needed only when converting an existing Actions runner.
+      Reserve an empty server and install the OCD build worker.
 
   remove <name|id>
       Remove the worker and free its server so it can be used in an app's placement.

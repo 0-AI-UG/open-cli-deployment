@@ -12,7 +12,6 @@ import deployStackOp, {
   stackAppAlreadyConverged,
   stackMemberEnvironmentId,
   topoLevels,
-  portCapacityExceeded,
 } from "./deploy-stack.ts";
 import type { StackDeployRequest } from "../../shared/rpc.ts";
 import type { OpContext } from "../types.ts";
@@ -87,18 +86,6 @@ describe("topoLevels", () => {
     expect(() => topoLevels([app("a", ["b"]), app("b", ["a"])])).toThrow(/cycle/i);
   });
 });
-describe("portCapacityExceeded", () => {
-  test("false when the new apps fit under the cap", () => {
-    expect(portCapacityExceeded(198, 2, 200)).toBe(false);
-  });
-  test("true when the new apps exceed the cap", () => {
-    expect(portCapacityExceeded(199, 2, 200)).toBe(true);
-  });
-  test("boundary: exactly at the cap is allowed", () => {
-    expect(portCapacityExceeded(150, 50, 200)).toBe(false);
-  });
-});
-
 describe("stack member convergence checkpoints", () => {
   test("recognizes an unchanged, fully attested immutable member", async () => {
     const digest = `ghcr.io/example/renderer@sha256:${"a".repeat(64)}`;

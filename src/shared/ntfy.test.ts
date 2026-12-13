@@ -107,28 +107,6 @@ test("failed sends retry, redact provider errors, and recheck preference revocat
   expect(db.default.query("SELECT count(*) AS n FROM ntfy_outbox").get()).toEqual({ n: 0 });
 });
 
-test("schema 116 upgrades ntfy tables without changing existing settings", async () => {
-  const { Database } = await import("bun:sqlite");
-  const { mkdtempSync, rmSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { initializeCurrentSchema, CURRENT_SCHEMA_VERSION } = await import("./db/current-schema.ts");
-  const { createDatabase } = await import("./db/connection.ts");
-  const folder = mkdtempSync(`${tmpdir()}/ocd-ntfy-migration-`);
-  try {
-    const path = `${folder}/db.sqlite`;
-    const previous = new Database(path); initializeCurrentSchema(previous);
-    previous.run("DROP TABLE panel_incident_history"); previous.run("DROP TABLE ntfy_outbox"); previous.run("DROP TABLE ntfy_credentials");
-    previous.run("UPDATE schema_version SET version=116");
-    previous.run("CREATE TABLE user_permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, permission TEXT NOT NULL, scope_type TEXT NOT NULL DEFAULT 'global', scope_id TEXT, UNIQUE(user_id, permission, scope_type, scope_id))");
-    previous.run("INSERT INTO settings(key,value) VALUES ('preserve','value')"); previous.close();
-    const upgraded = createDatabase(path);
-    expect(upgraded.query("SELECT value FROM settings WHERE key='preserve'").get()).toEqual({ value: "value" });
-    expect(upgraded.query("SELECT count(*) AS n FROM ntfy_credentials").get()).toEqual({ n: 0 });
-    expect(upgraded.query("SELECT version FROM schema_version").get()).toEqual({ version: CURRENT_SCHEMA_VERSION });
-    upgraded.close();
-  } finally { rmSync(folder, { recursive: true, force: true }); }
-});
-
 test("app messages are forwarded only to users who subscribed to that app", async () => {
   enable(); user("alice"); user("bob");
   const publisher = db.insertApp({ name: "foody-worker", domain: "", image_ref: `ghcr.io/example/worker@sha256:${"b".repeat(64)}`, container_port: 3000, env_vars: "{}" });

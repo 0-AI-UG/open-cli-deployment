@@ -2,7 +2,7 @@ import * as db from "../../shared/db.ts";
 import { assertPlacementUsable, assertPublicPortsAvailable } from "../../shared/app-config.ts";
 import { syncHostFirewalls } from "../host-firewalls.ts";
 import { parsePlacement, type Placement } from "../../shared/placement.ts";
-import { migrateVolumeReplica, rollbackMigrateWithVolume, type VolumeMigrationContext } from "../scale/migrate.ts";
+import { moveVolumeReplica, rollbackMoveWithVolume, type VolumeMoveContext } from "../scale/move-volume.ts";
 import { addReplicas } from "../scale/scale-up.ts";
 import { removeReplicas } from "../scale/scale-down.ts";
 import { syncAppIngress } from "../scale/traefik-manager.ts";
@@ -108,13 +108,13 @@ const performMove: Step<MoveInput, MoveOut> = {
 
     if (app.volume_id) {
       const replica = db.getReplicas(appId).find((candidate) => candidate.server_id === fromServerId);
-      // Volume migrations destroy the source container before the new one
+      // Volume moves destroy the source container before the new one
       // comes up. Only forward steps that returned have compensate hooks, so
       // rollback is handled inline here.
-      const rb: VolumeMigrationContext = {};
+      const rb: VolumeMoveContext = {};
       try {
         if (replica) {
-          const result = await migrateVolumeReplica(appId, replica.id, toServerId, emit, rb);
+          const result = await moveVolumeReplica(appId, replica.id, toServerId, emit, rb);
           if (!result.ok) throw new Error(result.error || "Move failed");
         } else if (!db.getReplicas(appId).some((candidate) => candidate.server_id === toServerId)) {
           throw new Error(`App ${app.name} has no replica on ${source.name} to move`);
@@ -122,7 +122,7 @@ const performMove: Step<MoveInput, MoveOut> = {
       } catch (err) {
         if (rb.withVolume) {
           try {
-            await rollbackMigrateWithVolume(rb, (line) => ctx.log(line));
+            await rollbackMoveWithVolume(rb, (line) => ctx.log(line));
           } catch (rbErr) {
             ctx.log(`MANUAL RECOVERY NEEDED: volume move rollback threw: ${rbErr}`);
           }

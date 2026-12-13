@@ -13,10 +13,12 @@ const cliUser: TokenPayload = {
   userId: "automation-user",
   username: "automation",
   client: "cli",
+  v: 0,
 };
 const webUser: TokenPayload = {
   userId: "browser-user",
   username: "browser",
+  v: 0,
 };
 
 describe("enforceConfirmation browser-only approval", () => {

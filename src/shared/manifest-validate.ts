@@ -10,7 +10,7 @@
  * engine ever sees it.
  *
  * Wrong-typed and UNKNOWN keys are hard errors by default. Callers may opt into
- * `allowUnknown` only as an explicit forward-compatibility escape hatch.
+ * `allowUnknown` only when the user asked for it.
  */
 import type { z } from "zod";
 import {
@@ -112,7 +112,7 @@ function runValidation(
     errors.push(renderIssue(issue, manifest));
   }
 
-  // In compatibility mode only unknown keys produce warnings and pass.
+  // With `allowUnknown`, only unknown keys produce warnings and pass.
   if (errors.length === 0) return;
 
   const header = `Invalid ${kind} ${sourcePath}:`;

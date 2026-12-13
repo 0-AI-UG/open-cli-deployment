@@ -28,7 +28,7 @@ export async function handleGetBuildWorkers(request: Request): Promise<Response>
       const observed = await probeBuildWorker(server);
       const status = worker.status === "installing"
         ? worker.status
-        : observed.online ? "online" : worker.status === "conversion_required" ? worker.status : "error";
+        : observed.online ? "online" : "error";
       db.updateBuildWorker(worker.id, {
         status,
         last_error: observed.online ? "" : observed.error,
@@ -45,11 +45,10 @@ export async function handleGetBuildWorkers(request: Request): Promise<Response>
 }
 
 export async function handleInstallBuildWorker(request: Request): Promise<Response> {
-  let secretKey = "";
   let insertedId = 0;
   try {
     const payload = await requireAuthenticated(request);
-    const body = await request.json() as { server_id?: unknown; name?: unknown; removal_token?: unknown };
+    const body = await request.json() as { server_id?: unknown; name?: unknown };
     const serverId = Number(body.server_id);
     const server = Number.isInteger(serverId) ? db.getServer(serverId) : null;
     if (!server) return Response.json({ error: "Server not found" }, { status: 404, headers: corsHeaders });
@@ -65,16 +64,8 @@ export async function handleInstallBuildWorker(request: Request): Promise<Respon
 
     let worker = db.getBuildWorkerByServerId(server.id);
     if (worker) {
-      if (!["conversion_required", "error"].includes(worker.status)) {
+      if (worker.status !== "error") {
         return Response.json({ error: `Server already has build worker ${worker.name} (${worker.status})` }, { status: 409, headers: corsHeaders });
-      }
-      if (worker.status === "conversion_required") {
-        const token = String(body.removal_token ?? "").trim();
-        if (!/^[A-Za-z0-9_-]{20,200}$/.test(token)) {
-          return Response.json({ error: "A fresh GitHub runner removal token is required once to deregister the old Actions runner" }, { status: 400, headers: corsHeaders });
-        }
-        secretKey = `build_worker_conversion:${crypto.randomUUID()}`;
-        await secretStore.set(secretKey, token);
       }
       db.updateBuildWorker(worker.id, { status: "installing", last_error: "" });
     } else {
@@ -87,13 +78,12 @@ export async function handleInstallBuildWorker(request: Request): Promise<Respon
     const { opId } = enqueue({
       kind: "install_build_worker",
       resourceKeys: [`builder:${worker.id}`, `server:${server.id}`],
-      input: { workerId: worker.id, removalTokenSecretKey: secretKey || undefined },
+      input: { workerId: worker.id },
       trigger: payload.client === "cli" ? "cli" : "ui",
       triggeredBy: payload.userId,
     });
     return Response.json({ ok: true, op_id: opId, worker: publicWorker(worker) }, { status: 202, headers: corsHeaders });
   } catch (error) {
-    if (secretKey) await secretStore.delete(secretKey).catch(() => {});
     if (insertedId) db.deleteBuildWorker(insertedId);
     return handleError(error);
   }

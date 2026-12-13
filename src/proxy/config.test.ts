@@ -22,7 +22,7 @@ function validConfig(): ProxyConfig {
         appId: 5,
         name: "web",
         vip: "10.96.0.5",
-        frontPorts: [80, 20005],
+        frontPorts: [80, 3000],
         backends: ["10.0.0.3:10004"],
           },
     ],
@@ -35,7 +35,7 @@ describe("loadConfig", () => {
     expect(cfg.version).toBe(1);
     expect(cfg.apps).toHaveLength(1);
     expect(cfg.apps[0].vip).toBe("10.96.0.5");
-    expect(cfg.apps[0].frontPorts).toEqual([80, 20005]);
+    expect(cfg.apps[0].frontPorts).toEqual([80, 3000]);
     expect(cfg.listenPort).toBeUndefined();
   });
 

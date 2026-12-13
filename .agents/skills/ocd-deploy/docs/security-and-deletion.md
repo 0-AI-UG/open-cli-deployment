@@ -32,7 +32,7 @@ Every user has all of these, so treat each account as fleet-wide access:
 - Browsing volume files and bucket objects (application data).
 - Opening a host terminal, which is root-equivalent infrastructure access.
 - Cancelling, retrying, or finalizing any user's operations.
-- Deleting servers, volumes, and other Hetzner resources/data.
+- Deleting servers, volumes, and other resources/data.
 
 ## Confirmation model
 
@@ -55,28 +55,28 @@ Invariant:
 
 - stack deletion always requires actual web UI approval;
 - environment deletion always requires actual web UI approval;
-- user-initiated permanent Hetzner volume deletion always requires web UI
-  approval and typing the exact Hetzner volume ID;
+- user-initiated permanent volume deletion always requires web UI
+  approval and typing the exact volume ID;
 - the only unattended exception is an expired failed-deploy provisional volume;
-  the reconciler rechecks that it has no live OCD owner and is detached in Hetzner,
-  then records the deletion in the permanent audit;
-- legacy `--yes` automation tokens are rejected server-side for every action.
+  the reconciler rechecks that it has no live OCD owner and is detached,
+  then records the deletion in the permanent audit.
 
 Bare authenticated stack/environment/volume DELETE requests are
 rejected. Permanent volume deletion additionally requires typing the exact
-Hetzner volume ID before the server marks the confirmation approved.
+volume ID before the server marks the confirmation approved.
 
 ## Deletion matrix
 
 | Action | Confirmation | Environment | Managed volume | Other effects |
 |---|---|---|---|---|
 | Delete app | Web UI always | retained | detached/retained | containers and ingress removed; DNS cleanup shown as manual |
-| Delete server | Web UI always | retained | workload volumes retained | cascades through assigned workloads, then deletes the Hetzner server |
+| Delete server | Web UI always | retained | workload volumes retained | cascades through assigned workloads, then deletes a rented machine or releases your own |
 | Delete stack | Web UI always | retained | member volumes detached/retained | all recorded apps destroyed |
 | Delete environment | Web UI always | explicitly deleted only if unused | n/a | fails while apps link it |
 | Cancel operation | Web UI always once compensation is possible | compensation depends on provisional ownership | compensation may detach created volume | runs operation rollback |
-| Delete Hetzner volume | Web UI + typed volume ID | n/a | volume data destroyed | irreversible; verify backup/ownership |
-| Create server capacity | Web UI always | n/a | n/a | creates one or more billable Hetzner resources |
+| Delete volume | Web UI + typed volume ID | n/a | volume data destroyed | irreversible; verify backup/ownership |
+| Create server | Web UI always | n/a | n/a | rents a billable Hetzner server |
+| Add server | Web UI always | n/a | n/a | OCD gets root, manages the firewall, and disables SSH password login |
 
 ## App deletion
 
@@ -128,22 +128,22 @@ afterward purge is still a browser-confirmed action.
 
 ## Volume/resource deletion
 
-Detachment/retention and Hetzner volume deletion are different operations. App/stack
+Detachment/retention and volume deletion are different operations. App/stack
 destroy performs the former. A later explicit volume delete can destroy data
 and requires a single-use resource-bound
-browser approval, and the exact Hetzner volume ID typed into the approval page.
+browser approval, and the exact volume ID typed into the approval page.
 
-Before Hetzner volume deletion, verify:
+Before volume deletion, verify:
 
-- detached state and exact Hetzner volume ID;
+- detached state and exact volume ID;
 - former owner and intended target;
 - backup/checksum;
 - no recovery/rollback need;
 - billing implications.
 
-OCD creates a durable audit record before Hetzner volume deletion and records the
-actor, Hetzner volume identity, former owner, retention state/dates, outcome, and
-Hetzner error. Inspect it with `ocd volumes audit`.
+OCD creates a durable audit record before volume deletion and records the
+actor, volume identity, former owner, retention state/dates, outcome, and
+storage error. Inspect it with `ocd volumes audit`.
 
 ## Secret safety
 
@@ -167,5 +167,5 @@ and wait for the resource-bound approval. Raw API calls do not launch a browser.
 Existing user authorization establishes task scope, but the server still
 requires its browser confirmation before consuming destructive requests.
 Show exact reviewed targets before opening approvals; for volume deletion the
-user types the exact volume ID. Do not substitute direct Hetzner Console deletion for
+user types the exact volume ID. Do not substitute deletion in a provider console for
 OCD's confirmation and audit workflow.

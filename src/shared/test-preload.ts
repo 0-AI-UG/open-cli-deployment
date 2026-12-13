@@ -14,7 +14,7 @@ process.env.OCD_DATA_DIR = mkdtempSync(path.join(tmpdir(), "ocd-test-"));
 
 // The whole `bun test` process shares ONE SQLite DB — the db module is a
 // singleton opened (at import) against the OCD_DATA_DIR set above, and bun runs
-// every test file in that single process. Historically the only isolation was
+// every test file in that single process. Without a wipe the only isolation is
 // convention: unique row names + hand-written cleanup, including FK-cascade
 // footguns. That leaks. Rows a file forgets to delete stay visible to every
 // later test, and because bun's file execution order differs between machines
@@ -38,7 +38,7 @@ const RUNNING_INTEGRATION =
   (process.env.RUN_INTEGRATION === "1" && !!process.env.HCLOUD_TOKEN) ||
   process.env.RUN_ENGINE_INTEGRATION === "1";
 
-// schema_version holds the applied-migration count and must survive; sqlite_*
+// schema_version identifies the schema and must survive; sqlite_*
 // are engine internals. Everything else is test data and gets cleared.
 const PRESERVE = new Set(["schema_version"]);
 

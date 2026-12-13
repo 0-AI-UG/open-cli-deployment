@@ -7,8 +7,8 @@ export { InfoTip };
  * post-deploy/move probe and Traefik's continuous rotation check — and
  * `health_check_path` is the single path both of those probes request (blank =
  * the root `/` for the deploy probe; Traefik's continuous check needs an
- * explicit path). They used to be two separate fields that read as duplicates;
- * keeping them in one component here is what keeps the two pages in sync.
+ * explicit path). Keeping them in one component here keeps
+ * the two pages in sync.
  * `onChange` hands back both values so each page maps them into its own state.
  */
 export function HealthCheckField({

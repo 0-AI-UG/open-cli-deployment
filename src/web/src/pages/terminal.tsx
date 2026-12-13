@@ -161,7 +161,6 @@ export function TerminalPage({ kind, id }: Props) {
   return (
     <PageShell width="xl">
       <PageHeader
-        eyebrow={kind === "server" ? "Server" : "Replica"}
         title={`Terminal: ${kind} #${id}`}
         actions={<StatusBadge status={status} />}
       />

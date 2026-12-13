@@ -6,7 +6,7 @@ type BrandIconProps = Omit<SVGProps<SVGSVGElement>, "strokeWidth"> & { size?: nu
 export type BrandIcon = (props: BrandIconProps) => ReactElement;
 
 function brandIcon(title: string, color: string, path: string): BrandIcon {
-  // strokeWidth is accepted for lucide compatibility; brand marks are filled.
+  // strokeWidth is accepted so brand icons share the lucide icon props; brand marks are filled.
   const Icon = ({ size = 16, className = "", mono = false, strokeWidth: _strokeWidth, ...rest }: BrandIconProps) => (
     <svg role="img" aria-label={title} {...rest} viewBox="0 0 24 24" width={size} height={size} fill={mono ? "currentColor" : color} className={`shrink-0 ${className}`}>
       <path d={path} />

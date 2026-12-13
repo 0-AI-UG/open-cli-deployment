@@ -45,7 +45,6 @@ export function StackDetailPage({ stackId }: { stackId: number }) {
       <PageHeader
         backHref="#/"
         backLabel="Apps"
-        eyebrow="Stack"
         title={stack.name}
         meta={<>
           <StatusBadge status={stack.status} />

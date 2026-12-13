@@ -107,9 +107,7 @@ async function showApp(args: string[]): Promise<void> {
     ["Memory MB", String(app.memory_mb ?? "-")],
     ["CPU cores", String(app.cpu_limit ?? "-")],
     ["Config revision", String(app.config_revision ?? "-")],
-    ["Volume intent", app.volume_id?.startsWith("local:") ? "Server-local directory; shares server disk; no separate storage charge" : (app.desired_volume_size ?? 0) < 0
-      ? "legacy; deploy an explicit manifest"
-      : (app.desired_volume_size ?? 0) > 0
+    ["Volume intent", app.volume_id?.startsWith("local:") ? "Server-local directory; shares server disk; no separate storage charge" : (app.desired_volume_size ?? 0) > 0
       ? `${app.desired_volume_id ? `adopt ${app.desired_volume_id}` : "managed"}, ${app.desired_volume_size} GB at ${app.desired_volume_path || "/data"}`
       : "none"],
     ["Volume actual", app.volume_id ? `${app.volume_id} at ${app.volume_mount}` : "none"],

@@ -48,7 +48,6 @@ export type AppData = {
   public?: boolean | number;
   memory_mb?: number;
   cpu_limit?: number;
-  internal_port?: number;
   health_check?: boolean | number;
   health_check_mode?: string;
   health_check_command?: string;
@@ -156,7 +155,6 @@ export type ServiceData = {
     host?: string;
     port?: number | string;
     internal_host?: string;
-    internal_port?: number | string;
     username?: string;
     password?: string;
     database?: string;

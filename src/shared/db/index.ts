@@ -121,9 +121,6 @@ export {
   markAppEnvironmentFresh,
   nextReplicaHostPort,
   countApps,
-  allocateInternalPort,
-  INTERNAL_PORT_BASE,
-  INTERNAL_PORT_COUNT,
 } from "./apps.ts";
 export type { RetiredVolumeRow } from "./retired-volumes.ts";
 export {

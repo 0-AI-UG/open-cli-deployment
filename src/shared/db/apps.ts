@@ -36,8 +36,7 @@ export type AppRow = {
    *  ATTACHED via attach_existing_volume (detached-not-deleted on destroy). */
   volume_attached: number;
   /** Manifest-owned primary-volume intent. desired_volume_id empty means OCD
-   * creates the volume; desired_volume_size 0 means explicitly no volume.
-   * A negative size is a migration-only legacy sentinel awaiting a manifest. */
+   * creates the volume; desired_volume_size 0 means no volume. */
   desired_volume_id: string;
   desired_volume_size: number;
   desired_volume_path: string;
@@ -52,8 +51,7 @@ export type AppRow = {
   environment_stale: number;
   stack_id: number | null;
   /** JSON array of the member keys this stack member depends on, as declared by
-   *  `needs` in the stack manifest. NULL for non-members and for members
-   *  deployed before migration 84 — treat NULL as "no known edges". */
+   *  `needs` in the stack manifest. NULL when there are none. */
   stack_needs: string | null;
   public: number;
   public_endpoint_status: string;
@@ -74,9 +72,8 @@ export type AppRow = {
   health_check_expected_statuses: string;
   /** Internal routing protocol on the app's internal entrypoint: 'http' =
    *  Traefik HTTP router (L7), 'tcp' = raw TCP pass-through. Decoupled from
-   *  health_check (which only controls the container probe) — see migration 67. */
+   *  health_check (which only controls the container probe). */
   internal_protocol: string; // 'http' | 'tcp'
-  internal_port: number; // fleet-unique internal ingress port (20000-20199), owned for the app's lifetime
   virtual_ip: string; // fleet-unique per-app VIP in 10.96.0.0/16, owned for the app's lifetime
   rate_limit_rps: number; // public-router rate limit in req/s; 0 = unlimited
   health_check_path: string; // active HTTP health-check path (e.g. /healthz); "" = off
@@ -94,12 +91,6 @@ export type AppRow = {
   rollout_requested_after_deployment_id: number;
   deletion_requested_at: string | null;
 };
-
-/** Internal ingress port block: every app owns one port in
- *  [INTERNAL_PORT_BASE, INTERNAL_PORT_BASE + INTERNAL_PORT_COUNT).
- *  The block size doubles as the hard fleet app cap. */
-export const INTERNAL_PORT_BASE = 20000;
-export const INTERNAL_PORT_COUNT = 200;
 
 /** Per-app virtual IP block: every app owns one address in this range.
  *  Disjoint from ocd-net (10.0.0.0/16) and the Docker bridge (172.17.0.0/16). */
@@ -122,24 +113,7 @@ export function countApps(): number {
   return row?.c ?? 0;
 }
 
-/** Lowest free port in the internal block. The partial unique index on
- *  apps.internal_port is the concurrency backstop; deleting an app row frees
- *  its port automatically. Ports are never reallocated on redeploy/move/scale
- *  because they live on the app row. */
-export function allocateInternalPort(): number {
-  const used = new Set(
-    (db.query("SELECT internal_port FROM apps WHERE internal_port > 0").all() as Array<{ internal_port: number }>)
-      .map((r) => r.internal_port),
-  );
-  for (let port = INTERNAL_PORT_BASE; port < INTERNAL_PORT_BASE + INTERNAL_PORT_COUNT; port++) {
-    if (!used.has(port)) return port;
-  }
-  throw new Error(
-    `Fleet limit of ${INTERNAL_PORT_COUNT} apps reached (internal port block ${INTERNAL_PORT_BASE}-${INTERNAL_PORT_BASE + INTERNAL_PORT_COUNT - 1} is full). Destroy an app before deploying a new one.`,
-  );
-}
-
-/** Lowest free address in the VIP block. Mirrors allocateInternalPort: the
+/** Lowest free address in the VIP block. The
  *  partial unique index on apps.virtual_ip is the concurrency backstop;
  *  deleting an app row frees its VIP automatically. VIPs are never
  *  reallocated on redeploy/move/scale because they live on the app row. */
@@ -248,9 +222,7 @@ type InsertAppFields = {
   environment_id?: number;
   public?: boolean;
   health_check?: boolean;
-  /** Internal routing protocol. Omitted → derived from health_check (http when
-   *  health_check is on, tcp when off) so callers that only set health_check
-   *  keep the historical routing coupling. */
+  /** Internal routing protocol; defaults to http. */
   internal_protocol?: InternalProtocol;
   /** Resolved placement (server id -> replica count). */
   placement?: Placement;
@@ -266,7 +238,7 @@ type InsertAppFields = {
 // The single apps-table INSERT, shared by insertApp and
 // insertAppWithFirstReplica (which wrap it in their own transactions —
 // insertAppWithFirstReplica additionally inserts the first replica in the same
-// tx). allocateInternalPort/allocateVirtualIp run here so both paths allocate
+// tx). allocateVirtualIp runs here so both paths allocate
 // identically.
 function insertAppRow(app: InsertAppFields): AppRow {
   assertImmutableImageRef(app.image_ref);
@@ -279,7 +251,7 @@ function insertAppRow(app: InsertAppFields): AppRow {
   const internalProtocol: InternalProtocol = app.internal_protocol ?? "http";
   return db
     .query(
-      "INSERT INTO apps (name, domain, image_ref, container_port, env_vars, environment_id, public, health_check, health_check_mode, health_check_command, health_check_file, health_check_max_age_seconds, health_check_expected_statuses, internal_protocol, internal_port, virtual_ip, rate_limit_rps, health_check_path, compress, placement, desired_volume_id, desired_volume_size, desired_volume_path, desired_volume_driver, command_json, cap_add_json, public_ports_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+      "INSERT INTO apps (name, domain, image_ref, container_port, env_vars, environment_id, public, health_check, health_check_mode, health_check_command, health_check_file, health_check_max_age_seconds, health_check_expected_statuses, internal_protocol, virtual_ip, rate_limit_rps, health_check_path, compress, placement, desired_volume_id, desired_volume_size, desired_volume_path, desired_volume_driver, command_json, cap_add_json, public_ports_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
     )
     .get(
       app.name,
@@ -296,7 +268,6 @@ function insertAppRow(app: InsertAppFields): AppRow {
       app.health_check_max_age_seconds ?? 0,
       JSON.stringify(app.health_check_expected_statuses ?? [200]),
       internalProtocol,
-      allocateInternalPort(),
       allocateVirtualIp(),
       app.rate_limit_rps ?? 0,
       app.health_check_path ?? "",
@@ -611,8 +582,8 @@ export function setAppStackNeeds(appId: number, needs: string[] | null): void {
   db.query("UPDATE apps SET stack_needs = ? WHERE id = ?").run(json, appId);
 }
 
-/** Parsed `stack_needs` for an app row — [] when unset, malformed, or the app
- *  predates migration 84. Never throws: ordering degrades to "no edges". */
+/** Parsed `stack_needs` for an app row — [] when unset. Never throws:
+ *  ordering degrades to "no edges". */
 export function parseStackNeeds(raw: string | null | undefined): string[] {
   if (!raw) return [];
   try {

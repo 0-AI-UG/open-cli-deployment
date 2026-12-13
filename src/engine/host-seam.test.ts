@@ -30,7 +30,7 @@ const MAY_READ_PROVIDER_ID = [
 const root = path.join(import.meta.dir, "../..");
 const sources = [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync(root)]
   .filter((file) => !/\.test\.tsx?$|^src\/(integration|engine\/hetzner|shared\/db|web\/dist)\//.test(file) &&
-    !["src/shared/migrations.ts", "src/shared/test-helpers.ts"].includes(file))
+    file !== "src/shared/test-helpers.ts")
   .map((file) => ({ file, text: readFileSync(path.join(root, file), "utf8") }));
 const matching = (pattern: RegExp) => sources.filter(({ text }) => pattern.test(text)).map(({ file }) => file).sort();
 

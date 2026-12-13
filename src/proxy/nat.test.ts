@@ -19,8 +19,8 @@ function app(over: Partial<ProxyApp>): ProxyApp {
 describe("renderNatRuleset", () => {
   test("multi-app ruleset: atomic replace preamble, one dnat rule per app in both chains", () => {
     const apps = [
-      app({ appId: 1, vip: "10.96.0.14", frontPorts: [80, 3000, 20013] }),
-      app({ appId: 2, vip: "10.96.0.20", frontPorts: [5432, 20020] }),
+      app({ appId: 1, vip: "10.96.0.14", frontPorts: [80, 3000] }),
+      app({ appId: 2, vip: "10.96.0.20", frontPorts: [5432] }),
     ];
     expect(renderNatRuleset(apps)).toBe(
       [
@@ -29,13 +29,13 @@ describe("renderNatRuleset", () => {
         "table ip ocd-proxy {",
         "  chain prerouting {",
         "    type nat hook prerouting priority dstnat; policy accept;",
-        "    ip daddr 10.96.0.14 tcp dport { 80, 3000, 20013 } dnat to 10.96.0.14:18790",
-        "    ip daddr 10.96.0.20 tcp dport { 5432, 20020 } dnat to 10.96.0.20:18790",
+        "    ip daddr 10.96.0.14 tcp dport { 80, 3000 } dnat to 10.96.0.14:18790",
+        "    ip daddr 10.96.0.20 tcp dport { 5432 } dnat to 10.96.0.20:18790",
         "  }",
         "  chain output {",
         "    type nat hook output priority -100; policy accept;",
-        "    ip daddr 10.96.0.14 tcp dport { 80, 3000, 20013 } dnat to 10.96.0.14:18790",
-        "    ip daddr 10.96.0.20 tcp dport { 5432, 20020 } dnat to 10.96.0.20:18790",
+        "    ip daddr 10.96.0.14 tcp dport { 80, 3000 } dnat to 10.96.0.14:18790",
+        "    ip daddr 10.96.0.20 tcp dport { 5432 } dnat to 10.96.0.20:18790",
         "  }",
         "}",
         "",

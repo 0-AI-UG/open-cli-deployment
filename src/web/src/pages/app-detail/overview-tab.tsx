@@ -67,8 +67,6 @@ export function OverviewTab({ app, appId, storage, replicas, metricsHistory, set
               <span className="text-right">
                 {String(app.volume_id || "").startsWith("local:")
                   ? "Server-local directory · shares server disk"
-                  : (app.desired_volume_size ?? 0) < 0
-                  ? "legacy · explicit manifest required"
                   : (app.desired_volume_size ?? 0) > 0
                   ? `${app.desired_volume_id ? `adopt ${app.desired_volume_id}` : "managed"} · ${app.desired_volume_size} GB → ${app.desired_volume_path || "/data"}`
                   : "none"}

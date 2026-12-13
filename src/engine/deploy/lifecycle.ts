@@ -22,7 +22,7 @@ function log(context: string, ...args: any[]) {
 // Single imperative teardown for an app. The destroy_server cascade drives this
 // directly; the standalone destroy_app op reimplements the same steps as a saga
 // (see ops/destroy-app.ts).
-export async function destroyAppCore(appId: number): Promise<{ ok: boolean; error?: string }> {
+export async function destroyApp(appId: number): Promise<{ ok: boolean; error?: string }> {
   log("destroyApp", `Destroying app id=${appId}`);
   try {
     const app = db.getApp(appId);
@@ -111,9 +111,6 @@ export async function destroyAppCore(appId: number): Promise<{ ok: boolean; erro
     return { ok: false, error: msg };
   }
 }
-
-/** @deprecated Kept as a stable name for the deploy/index.ts re-export. */
-export const destroyApp = destroyAppCore;
 
 export async function restartApp(appId: number): Promise<{ ok: boolean; error?: string }> {
   log("restartApp", `Restarting app id=${appId}`);

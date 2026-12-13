@@ -57,7 +57,7 @@ export async function syncInternalHosts(): Promise<void> {
       if (server.routing_address) {
         const everReady = wasProxyEverReady(server.ipv4);
         for (const app of apps) {
-          const line = appHostsLine(app, server.routing_address, everReady);
+          const line = appHostsLine(app, everReady);
           if (line) lines.push(line);
         }
       }

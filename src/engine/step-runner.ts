@@ -181,8 +181,8 @@ async function runOneForwardStep(
         // resource). Do not discard that validation result and run anyway.
         if (err instanceof FatalProbeError) throw err;
 
-        // Legacy probe failures are informational — a transient API or
-        // transport failure must not change the behavior of existing steps.
+        // Other probe failures are inconclusive (a transient API or
+        // transport failure): fall through to run.
         log(`op#${op.id} probe ${step.name} failed (continuing):`, errMsg(err));
       }
     }

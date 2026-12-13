@@ -338,7 +338,6 @@ export function StatusBadge({ status, subLabel }: { status: string; subLabel?: s
 }
 
 // --- Page composition ---
-// The panel used to rebuild its page container and title row in every route.
 // These primitives keep spacing, hierarchy, back navigation, and responsive
 // action placement consistent without prescribing page-specific content.
 export function PageShell({
@@ -442,8 +441,6 @@ export function PageHeader({
   className = "",
 }: {
   title: ReactNode;
-  /** Accepted for older call sites; no longer rendered. */
-  eyebrow?: ReactNode;
   description?: ReactNode;
   meta?: ReactNode;
   backHref?: string;

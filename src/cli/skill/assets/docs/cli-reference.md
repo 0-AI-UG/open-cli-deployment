@@ -53,14 +53,12 @@ required account.
 ```text
 ocd runners ls
 ocd runners install --server=<name|id> [--name=X]
-    [--removal-token-env=GITHUB_RUNNER_REMOVE_TOKEN]
 ocd runners sources
 ocd runners webhook-secret <source-id>
 ocd runners remove <name|id>
 ```
 
-The removal token is only for one-time conversion of an old Actions runner.
-New OCD workers need no GitHub registration. A successful build-manifest deploy
+Build workers need no GitHub registration. A successful build-manifest deploy
 creates a repository source; configure its printed HMAC URL/secret as a GitHub
 push webhook.
 

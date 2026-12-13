@@ -80,7 +80,7 @@ const standalone: DemoApp[] = [
   { name: "marketing-site", image: "ghcr.io/acme/marketing", port: 3000, status: "running", on: [web1] },
   { name: "docs", image: "ghcr.io/acme/docs", port: 80, status: "running", on: [web2] },
   { name: "status-page", image: "docker.io/louislam/uptime-kuma", port: 3001, status: "paused", on: [web1] },
-  { name: "legacy-cron", image: "ghcr.io/acme/legacy-cron", port: 8080, status: "failed", on: [web2], public: false },
+  { name: "nightly-cron", image: "ghcr.io/acme/nightly-cron", port: 8080, status: "failed", on: [web2], public: false },
 ];
 
 let hostPort = 20000;

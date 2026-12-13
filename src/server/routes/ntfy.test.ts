@@ -6,7 +6,7 @@ import { NtfySettingsSchema } from "../../shared/ntfy-schema.ts";
 import { ntfyPreferences, ntfyCredentials, canReceiveNtfy } from "../../shared/ntfy.ts";
 async function actor(id: string) {
   db.insertUser({ id, username: id, password_hash: "unused" });
-  return createToken({ userId: id, username: id });
+  return createToken({ userId: id, username: id, v: 0 });
 }
 const req = (token: string, method = "GET", body?: unknown) => new Request("https://panel.example.com/api/auth/notifications", { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 function enable() {

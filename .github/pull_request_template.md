@@ -13,7 +13,7 @@
 
 ## Operational impact
 
-<!-- Note migrations, compatibility changes, deployment risk, or write "None". -->
+<!-- Note database schema changes, breaking changes, deployment risk, or write "None". -->
 
 ## Screenshots
 

@@ -1,11 +1,10 @@
 import * as db from "../../shared/db.ts";
 import { parsePlacement } from "../../shared/placement.ts";
-import { secretStore } from "../../shared/secret-store.ts";
 import { buildInstallWorkerScript, probeBuildWorker, runBuildWorkerInstall } from "../build-worker.ts";
 import { registerOp } from "./registry.ts";
 import type { OpKindDefinition, Step } from "../types.ts";
 
-export type InstallBuildWorkerInput = { workerId: number; removalTokenSecretKey?: string };
+export type InstallBuildWorkerInput = { workerId: number };
 
 const preflight: Step<InstallBuildWorkerInput, { serverId: number }> = {
   name: "preflight",
@@ -40,11 +39,8 @@ const install: Step<InstallBuildWorkerInput, { version: string; architecture: st
     const worker = db.getBuildWorker(ctx.input.workerId);
     const server = worker ? db.getServer(worker.server_id) : null;
     if (!worker || !server) throw new Error("Build worker or server disappeared during installation");
-    const removalToken = ctx.input.removalTokenSecretKey
-      ? await secretStore.get(ctx.input.removalTokenSecretKey)
-      : "";
     try {
-      const result = await runBuildWorkerInstall(server, buildInstallWorkerScript(removalToken || ""));
+      const result = await runBuildWorkerInstall(server, buildInstallWorkerScript());
       if (result.exitCode !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || "Build worker installation failed");
       const observed = await probeBuildWorker(server);
       if (!observed.online) throw new Error(observed.error || "Build worker did not become ready");
@@ -52,8 +48,6 @@ const install: Step<InstallBuildWorkerInput, { version: string; architecture: st
     } catch (error) {
       db.updateBuildWorker(worker.id, { status: "error", last_error: error instanceof Error ? error.message.slice(0, 2000) : String(error).slice(0, 2000) });
       throw error;
-    } finally {
-      if (ctx.input.removalTokenSecretKey) await secretStore.delete(ctx.input.removalTokenSecretKey);
     }
   },
 };

@@ -3,8 +3,6 @@ useTempDataDir();
 import { expect, test } from "bun:test";
 import * as db from "../db.ts";
 import connection from "./connection.ts";
-import { initializeCiSchema } from "./ci-schema.ts";
-import { Database } from "bun:sqlite";
 import { assertPlacementUsable } from "../app-config.ts";
 function server() {
   const suffix = randomSuffix();
@@ -33,14 +31,6 @@ test("check policies survive source updates", () => {
   expect(db.getCiCheckPolicy(source.id)).toEqual(policy);
   db.setCiCheckPolicy(source.id, { checks: [], timeout_seconds: 60 });
   expect(db.getCiCheckPolicy(source.id)?.checks).toEqual([]);
-});
-test("migration schema matches fresh CI tables", () => {
-  const migrated = new Database(":memory:");
-  initializeCiSchema(migrated);
-  for (const name of ["ci_runners", "ci_check_policies"]) {
-    expect(migrated.query(`PRAGMA table_info(${name})`).all()).toEqual(connection.query(`PRAGMA table_info(${name})`).all());
-  }
-  migrated.close();
 });
 
 test("shared CI and builds acquire the same host atomically and retain the CI fence through restart", () => {

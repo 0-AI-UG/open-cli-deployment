@@ -201,9 +201,6 @@ async function addServer(args: string[]): Promise<void> {
 }
 
 async function deleteServer(args: string[]): Promise<void> {
-  if (args.includes("--yes") || args.includes("-y")) {
-    throw new Error("--yes has been removed; approve server deletion in the web UI");
-  }
   const ref = args.find((arg) => !arg.startsWith("-"));
   if (!ref) {
     console.error("Usage: ocd servers delete <name|id>");

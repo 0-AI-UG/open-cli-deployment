@@ -114,7 +114,7 @@ ${BOLD}Options:${RESET}
   --commit=<sha>             Record the source revision as deployment provenance
   --dry-run                  Show the desired-configuration diff without applying or deploying
   --config-only              Apply config; runtime changes reuse the current image
-  --allow-unknown            Compatibility escape hatch for newer manifest keys`);
+  --allow-unknown            Warn about unknown manifest keys instead of failing`);
     process.exit(0);
   }
 

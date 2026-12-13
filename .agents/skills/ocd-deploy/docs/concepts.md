@@ -34,8 +34,9 @@ compatible OCI registries such as GHCR, GitLab, Docker Hub, Quay, Harbor, and
 self-hosted registries. GitHub signed push webhooks are the current automatic
 source trigger; manual deployment is not GitHub-dependent.
 
-DNS is manual and operator-managed. Servers, volumes, and object storage run on
-Hetzner Cloud only: every server is a managed Hetzner server provisioned by OCD.
-`hetzner-block` volumes can move between servers; `local-directory` volumes
+DNS is manual and operator-managed. Servers are Debian or Ubuntu machines you
+already have, or ones OCD rents from Hetzner Cloud; see [Servers](servers.md).
+Object storage is any S3-compatible service. `hetzner-block` volumes can move
+between Hetzner servers; `local-directory` volumes
 share one host's disk, are not portable, and are shown in app/server Storage,
-separately from the Hetzner Volumes inventory.
+separately from the Volumes inventory.

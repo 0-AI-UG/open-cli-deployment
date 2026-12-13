@@ -90,7 +90,7 @@ export async function checkReplicaHealth(
 
     if (check.healthy) {
       // Revision attestation is a deployment transaction gate: deploy,
-      // redeploy, scale, migrate, and reload verify before routing or
+      // redeploy, scale, move, and reload verify before routing or
       // success. This periodic loop owns liveness only and must not reinterpret
       // unrelated healthy containers outside an operation.
       // In particular, a healthy process may still be serving the wrong image

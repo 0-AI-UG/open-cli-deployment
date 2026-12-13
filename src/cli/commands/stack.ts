@@ -15,7 +15,7 @@ import { validateStackManifest } from "../../shared/manifest-validate.ts";
 import type { StackManifest, StackDeployRequest } from "../../shared/rpc.ts";
 import { parseCliArgs, positiveIntegerFlag } from "../args.ts";
 import { operationLogQuery, parseLogArgs } from "../log-filters.ts";
-import { expectArray, expectRecord, expectStringField } from "../response.ts";
+import { expectArray, expectRecord } from "../response.ts";
 import { ensureBuildReadiness } from "../deploy-readiness.ts";
 
 type AppElement = StackDeployRequest["apps"][number];
@@ -154,7 +154,7 @@ ${BOLD}Options:${RESET}
   --commit=<sha>             Record one source revision for the selected artifacts
   --config-only              Apply config without changing the image; runtime changes
                              reuse the current immutable images
-  --allow-unknown            Compatibility escape hatch for newer manifest keys
+  --allow-unknown            Warn about unknown manifest keys instead of failing
 
 Select the shared environment with the stack manifest's \`environment\` field.`);
 }
@@ -667,12 +667,7 @@ async function stackLogs(args: string[]): Promise<void> {
     console.error(`Available: ${list.map((s) => s.name).join(", ") || "(none)"}`);
     process.exit(1);
   }
-  if (filters.tail || filters.sinceTime || filters.child || filters.phase) {
-    throw new Error("This legacy stack has no operation logs, so filters cannot be applied");
-  }
-  const payload = await get<unknown>(`/api/stacks/${stackRef.id}/log`);
-  const log = expectStringField(payload, "log", "Stack log request");
-  process.stdout.write(log || `${DIM}(no stack log)${RESET}\n`);
+  console.log(`${DIM}(no operation logs)${RESET}`);
 }
 
 async function stackMemberLogs(args: string[]): Promise<void> {

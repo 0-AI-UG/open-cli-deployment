@@ -26,7 +26,7 @@ function freshState(): RemoteState {
 }
 
 // Mock sshExec to pattern-match the small set of commands ensureVolumeBindMount /
-// removeVolumeBindMount / bindMountStatus emit, and update the simulated state
+// removeVolumeBindMount emit, and update the simulated state
 // accordingly.
 async function defaultSshExec(_ip: string, command: string, _hostKey?: string) {
   state.commands.push(command);
@@ -112,7 +112,6 @@ async function defaultSshExec(_ip: string, command: string, _hostKey?: string) {
 import {
   ensureVolumeBindMount,
   removeVolumeBindMount,
-  bindMountStatus,
   buildFstabBlock,
   __setSshExecForTest,
   __resetSshExecForTest,
@@ -200,7 +199,7 @@ describe("ensureVolumeBindMount", () => {
     ]);
   });
 
-  test("refuses to hide legacy root-disk data behind an attached volume", async () => {
+  test("refuses to hide existing root-disk data behind an attached volume", async () => {
     state.findmnt.set("/mnt/HC_Volume_42", "/dev/sdb");
     __setSshExecForTest(async (ip: string, command: string, key?: string) => {
       if (command.startsWith("find /mnt/ocd-x-data ")) {
@@ -216,7 +215,7 @@ describe("ensureVolumeBindMount", () => {
         hostMountPath: "/mnt/ocd-x-data",
         blockName: "panel",
       }),
-    ).rejects.toThrow(/Legacy data migration required/);
+    ).rejects.toThrow(/Refusing to bind .* over non-empty/);
 
     expect(state.commands.some((command) => command.startsWith("mount --bind"))).toBe(false);
     expect(state.fstab).toEqual([]);
@@ -293,64 +292,5 @@ describe("removeVolumeBindMount", () => {
     });
     // Just checking it resolved.
     expect(true).toBe(true);
-  });
-});
-
-describe("bindMountStatus", () => {
-  test("absent: no mount, no fstab", async () => {
-    const s = await bindMountStatus({ serverIp: "1.2.3.4", hostMountPath: "/mnt/ocd-x-data" });
-    expect(s).toEqual({ mounted: false, sourceDevice: null, fstabPresent: false, matchesExpectedVolume: null });
-  });
-
-  test("mounted + fstab present", async () => {
-    state.findmnt.set("/mnt/HC_Volume_42", "/dev/sdb");
-    await ensureVolumeBindMount({
-      serverIp: "1.2.3.4",
-      hetznerVolumeId: 42,
-      hostMountPath: "/mnt/ocd-x-data",
-      blockName: "app-7",
-    });
-    const s = await bindMountStatus({ serverIp: "1.2.3.4", hostMountPath: "/mnt/ocd-x-data" });
-    expect(s.mounted).toBe(true);
-    expect(s.sourceDevice).toBe("/mnt/HC_Volume_42");
-    expect(s.fstabPresent).toBe(true);
-    expect(s.matchesExpectedVolume).toBeNull();
-  });
-
-  test("matches a bind by resolved block-device source", async () => {
-    state.findmnt.set("/mnt/HC_Volume_42", "/dev/sdb");
-    state.findmnt.set("/mnt/ocd-x-data", "/dev/sdb");
-    state.fstab.push(
-      "# BEGIN ocd-bind panel",
-      "/mnt/HC_Volume_42 /mnt/ocd-x-data none bind 0 0",
-      "# END ocd-bind panel",
-    );
-
-    const s = await bindMountStatus({
-      serverIp: "1.2.3.4",
-      hostMountPath: "/mnt/ocd-x-data",
-      expectedVolumeId: 42,
-      blockName: "panel",
-    });
-    expect(s.matchesExpectedVolume).toBe(true);
-    expect(s.fstabPresent).toBe(true);
-  });
-
-  test("dangling: fstab present but nothing mounted", async () => {
-    state.findmnt.set("/mnt/HC_Volume_42", "/dev/sdb");
-    await ensureVolumeBindMount({
-      serverIp: "1.2.3.4",
-      hetznerVolumeId: 42,
-      hostMountPath: "/mnt/ocd-x-data",
-      blockName: "app-7",
-    });
-    // Simulate a reboot scenario: bind has gone away but fstab still says
-    // it should exist.
-    state.findmnt.delete("/mnt/ocd-x-data");
-
-    const s = await bindMountStatus({ serverIp: "1.2.3.4", hostMountPath: "/mnt/ocd-x-data" });
-    expect(s.mounted).toBe(false);
-    expect(s.sourceDevice).toBeNull();
-    expect(s.fstabPresent).toBe(true);
   });
 });

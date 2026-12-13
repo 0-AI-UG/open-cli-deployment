@@ -76,32 +76,24 @@ function stateFor(...appNames: string[]): DesiredState {
 }
 
 describe("frontPorts", () => {
-  test("http app: internal_port + container_port + 80, sorted", () => {
+  test("http app: container_port + 80, sorted", () => {
     expect(
-      frontPorts({ internalPort: 20005, containerPort: 3000, internalProtocol: "http" }),
-    ).toEqual([80, 3000, 20005]);
+      frontPorts({ containerPort: 3000, internalProtocol: "http" }),
+    ).toEqual([80, 3000]);
   });
 
   test("tcp app: no :80 front port", () => {
     expect(
-      frontPorts({ internalPort: 20005, containerPort: 5432, internalProtocol: "tcp" }),
-    ).toEqual([5432, 20005]);
+      frontPorts({ containerPort: 5432, internalProtocol: "tcp" }),
+    ).toEqual([5432]);
   });
 
   test("dedupe: container_port 80 on an http app collapses into the :80 front port", () => {
     expect(
-      frontPorts({ internalPort: 20005, containerPort: 80, internalProtocol: "http" }),
-    ).toEqual([80, 20005]);
+      frontPorts({ containerPort: 80, internalProtocol: "http" }),
+    ).toEqual([80]);
   });
 
-  test("dedupe: container_port equal to internal_port renders once", () => {
-    expect(
-      frontPorts({ internalPort: 20005, containerPort: 20005, internalProtocol: "tcp" }),
-    ).toEqual([20005]);
-    expect(
-      frontPorts({ internalPort: 20005, containerPort: 20005, internalProtocol: "http" }),
-    ).toEqual([80, 20005]);
-  });
 });
 
 describe("renderProxyConfig", () => {
@@ -118,7 +110,7 @@ describe("renderProxyConfig", () => {
     expect(entry.name).toBe(app.name);
     expect(entry.vip).toBe(app.virtual_ip);
     expect(entry.backends).toEqual(["10.0.7.10:10201"]);
-    expect(entry.frontPorts).toEqual([80, 3000, app.internal_port]);
+    expect(entry.frontPorts).toEqual([80, 3000]);
   });
 
   test("a host-network app is reached on its container port, not the replica host port", () => {
@@ -133,7 +125,7 @@ describe("renderProxyConfig", () => {
     const server = makeServer("10.0.7.11");
     const app = makeApp({ server, internalProtocol: "tcp", containerPort: 5432, hostPort: 10202 });
     const cfg = renderProxyConfig(stateFor(app.name));
-    expect(cfg.apps[0]!.frontPorts).toEqual([5432, app.internal_port]);
+    expect(cfg.apps[0]!.frontPorts).toEqual([5432]);
   });
 
   test("apps without a virtual_ip are skipped (nothing to bind)", () => {
@@ -164,15 +156,15 @@ describe("appHostsLine (VIP gating for /etc/hosts)", () => {
   const app = { name: "shop", virtual_ip: "10.96.0.7" };
 
   test("proxy confirmed live → VIP line", () => {
-    expect(appHostsLine(app, "10.0.0.5", true)).toBe("10.96.0.7 shop.ocd.internal");
+    expect(appHostsLine(app, true)).toBe("10.96.0.7 shop.ocd.internal");
   });
 
-  test("proxy never proven live → no line (legacy private-IP fallback is gone)", () => {
-    expect(appHostsLine(app, "10.0.0.5", false)).toBeNull();
+  test("proxy never proven live → no line", () => {
+    expect(appHostsLine(app, false)).toBeNull();
   });
 
   test("no VIP allocated → no line even with a live proxy", () => {
-    expect(appHostsLine({ name: "old", virtual_ip: "" }, "10.0.0.5", true)).toBeNull();
+    expect(appHostsLine({ name: "old", virtual_ip: "" }, true)).toBeNull();
   });
 });
 

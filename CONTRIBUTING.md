@@ -79,7 +79,9 @@ component test when Docker is available.
 
 In the pull request description, explain the problem, the chosen approach, and
 how you verified the result. Include screenshots for visible panel changes and
-call out migrations, compatibility concerns, or operational risk explicitly.
+call out database schema changes, breaking changes, or operational risk
+explicitly. OCD carries no upgrade code: a schema change raises
+`CURRENT_SCHEMA_VERSION`, and existing panels are converted by hand.
 
 Maintainers may ask for a change to be split if it combines unrelated behavior.
 All CI checks must pass before merge. By contributing, you agree that your

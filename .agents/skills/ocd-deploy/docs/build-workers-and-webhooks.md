@@ -47,18 +47,6 @@ ocd runners install --server=ocd-build-1 --name=ocd-build-1
 ocd runners ls
 ```
 
-When converting a legacy GitHub Actions runner, obtain a fresh removal token
-once and provide it through an environment variable:
-
-```bash
-export GITHUB_RUNNER_REMOVE_TOKEN='...'
-ocd runners install --server=ocd-build-1 \
-  --removal-token-env=GITHUB_RUNNER_REMOVE_TOKEN
-```
-
-OCD deregisters and disables the old Actions runner before installing its own
-worker. The token is held only for that operation.
-
 ## Credentials
 
 OCD holds two distinct encrypted connections:
@@ -138,3 +126,5 @@ compete with another active revision. `ocd ops retry <id>` resumes a failed rele
 successful members remain checkpoints. Each built/reused digest is persisted in the
 operation. Stacks use `release_order`; members use `needs` and output references.
 Local BuildKit cache is retained up to 12 GB when disk pressure requires pruning.
+
+For GitHub Actions workflows and optional deployment checks, use [CI runners](ci-runners.md). CI may reuse an OCD build worker with explicit `--share-builds` scheduling.

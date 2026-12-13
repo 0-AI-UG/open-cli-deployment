@@ -70,7 +70,7 @@ export interface OpLogFilters {
 
 /** Filter operation logs at the database. A phase may be either a step name
  * (build, transfer, health_check, …) or the forward/compensate direction. The
- * timestamp join avoids a schema migration while still correlating a log line
+ * timestamp join correlates a log line
  * with the step that was active when it was emitted. */
 export function getFilteredOpLogs(opId: number, filters: OpLogFilters = {}): OpLogRow[] {
   const sinceId = filters.sinceId ?? 0;

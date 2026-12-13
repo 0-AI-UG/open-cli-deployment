@@ -31,7 +31,6 @@ export type DesiredApp = {
   name: string;
   /** Public domain; "" for private apps. */
   domain: string;
-  internalPort: number;
   /** Fleet-unique per-app VIP (apps.virtual_ip); "" when unallocated. Consumed
    *  by the ocd-proxy renderer only — Traefik rendering ignores it. */
   virtualIp: string;
@@ -104,7 +103,6 @@ export function collectDesiredState(): DesiredState {
       appId: app.id,
       name: app.name,
       domain: app.domain,
-      internalPort: app.internal_port,
       virtualIp: app.virtual_ip || "",
       containerPort: app.container_port,
       internalProtocol: app.internal_protocol === "tcp" ? "tcp" as const : "http" as const,

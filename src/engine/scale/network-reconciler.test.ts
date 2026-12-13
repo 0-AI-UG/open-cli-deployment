@@ -128,19 +128,10 @@ describe("syncInternalHosts (VIP hosts lines)", () => {
 });
 
 describe("contract: P4 hosts lines are last-known-good, never private-IP fallback", () => {
-  // REGRESSION: currently failing by design — syncInternalHosts falls back to
-  // `<server-private-ip> <app>.ocd.internal` lines whenever isProxyReady() is
-  // false. Contract:
-  //   - a server whose proxy NEVER converged gets NO app hosts lines at all
-  //     (no legacy private-IP fallback — that IP no longer terminates app
-  //     traffic since the port-based internal ingress teardown);
+  // Contract:
+  //   - a server whose proxy NEVER converged gets NO app hosts lines at all;
   //   - a server whose converge FAILS after a previous success KEEPS the
-  //     previously-rendered VIP lines (last-known-good) instead of rewriting
-  //     them to fallback lines.
-  // Suggested seam for the fix: proxy-manager exports
-  //   wasProxyEverReady(ipv4: string): boolean
-  // and appHostsLine(app, serverPrivateIpv4, readiness) returns string | null
-  // (null = emit nothing for this app on this server).
+  //     previously-rendered VIP lines (last-known-good).
 
   test("never-converged server gets NO app hosts lines (no private-IP fallback)", async () => {
     ensurePanel();

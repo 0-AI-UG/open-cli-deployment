@@ -110,7 +110,6 @@ export function BucketDetailPage({ bucketName }: { bucketName: string }) {
       <PageHeader
         backHref="#/resources"
         backLabel="Back to resources"
-        eyebrow="S3 bucket"
         title={detail.name}
         meta={<><span>Object storage</span><span className="font-mono text-xs">{detail.region}</span></>}
       />

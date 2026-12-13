@@ -12,11 +12,3 @@ export function expectArray(value: unknown, context: string): unknown[] {
   if (!Array.isArray(value)) throw new Error(`${context} returned a malformed response (expected a list)`);
   return value;
 }
-
-export function expectStringField(value: unknown, field: string, context: string): string {
-  const row = expectRecord(value, context);
-  if (typeof row[field] !== "string") {
-    throw new Error(`${context} returned a malformed response (missing string field ${field})`);
-  }
-  return row[field];
-}

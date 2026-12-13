@@ -140,7 +140,7 @@ describe("convergeAppReplicas", () => {
   test("an app without a declared placement is left alone", async () => {
     const server = freshServer();
     const app = db.insertApp({
-      name: `legacy-${Date.now()}`,
+      name: `local-${Date.now()}`,
       domain: "",
       image_ref: "ghcr.io/ocd/test@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       container_port: 3000,

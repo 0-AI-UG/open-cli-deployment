@@ -50,7 +50,6 @@ export function EngineOpDetailPage({ opId }: { opId: number }) {
       <PageHeader
         backHref="#/engine"
         backLabel="Back to activity"
-        eyebrow={`Operation #${op.id}`}
         title={op.label || op.kind}
         meta={<>
           <StatusBadge status={op.status} />

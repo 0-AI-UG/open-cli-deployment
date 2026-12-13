@@ -529,7 +529,7 @@ describe("validateDeployManifest", () => {
 
   test("rejects health_check.path on a raw-TCP manifest", () => {
     expect(validateDeployManifest({ volume: null, placement: { "server-2": 1 }, name: "x", internal_protocol: "tcp", health_check: { path: "/healthz" } }).ok).toBe(false);
-    // Decoupled: enabled:false no longer implies tcp routing (defaults to http),
+    // Decoupled: enabled:false does not imply tcp routing (defaults to http),
     // so a path alongside a disabled probe is accepted at the routing rule.
     expect(validateDeployManifest({ volume: null, placement: { "server-2": 1 }, name: "x", health_check: { enabled: false, path: "/healthz" } }).ok).toBe(true);
   });

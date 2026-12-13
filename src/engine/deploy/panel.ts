@@ -516,8 +516,8 @@ export function buildPanelReleaseScript(opts: {
     `  ${cleanup}`,
     `  exit 1`,
     `fi`,
-    // Remember what is serving right now. If the new image cannot boot — a bad
-    // migration, a config error — we put this exact image back, because
+    // Remember what is serving right now. If the new image cannot boot — a schema
+    // mismatch, a config error — we put this exact image back, because
     // `docker rm -f` below has already destroyed the only running copy and
     // `--restart unless-stopped` would otherwise crash-loop the panel forever.
     `PREV_IMAGE=$(docker inspect --format '{{.Config.Image}}' ${containerName} 2>/dev/null || echo "")`,

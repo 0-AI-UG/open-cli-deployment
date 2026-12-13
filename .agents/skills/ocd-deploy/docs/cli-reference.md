@@ -3,6 +3,22 @@
 This is a task-oriented command map. Run `ocd <command> --help` for every flag
 and alias supported by that command.
 
+## Setup
+
+```text
+ocd bootstrap [--domain=HOSTNAME] [--app-domain=SUFFIX] [--image=REF] [--no-open]
+    --host=IP [--user=USER] [--routing-address=IP]                    # your server
+    [--server-type=TYPE] [--location=LOCATION] [--volume-size=GB]     # new at Hetzner
+ocd login <panel-url>
+ocd init [--image=REF] [--name=NAME] [--port=PORT] [--server=NAME]
+    [--image-repository=REF] [--force]
+```
+
+`bootstrap` creates a panel on your own server (`--host`) or a new Hetzner server, and needs a running local
+Docker. Use a real `--domain`: without one the panel has a self-signed certificate,
+on which Chromium browsers refuse the required passkey. `init` writes a starter
+`.ocd-deploy.json` for the current directory and deploys nothing.
+
 ## Build and delivery
 
 ```text
@@ -37,14 +53,12 @@ required account.
 ```text
 ocd runners ls
 ocd runners install --server=<name|id> [--name=X]
-    [--removal-token-env=GITHUB_RUNNER_REMOVE_TOKEN]
 ocd runners sources
 ocd runners webhook-secret <source-id>
 ocd runners remove <name|id>
 ```
 
-The removal token is only for one-time conversion of an old Actions runner.
-New OCD workers need no GitHub registration. A successful build-manifest deploy
+Build workers need no GitHub registration. A successful build-manifest deploy
 creates a repository source; configure its printed HMAC URL/secret as a GitHub
 push webhook.
 
@@ -60,6 +74,9 @@ ocd app availability <app>
 ocd app events <app>
 ocd app reload-env <app> --force
 ocd app redeploy <app>
+ocd app ip-blocks <app>
+ocd app block-ip <app> <ip-or-cidr>...
+ocd app unblock-ip <app> <ip-or-cidr>...
 ocd logs <app> [--tail=N]
 ocd restart <app>
 ocd pause <app>
@@ -82,6 +99,7 @@ ocd envs generate <environment> <KEY> [--type=password|username]
 ocd servers
 ocd servers show <name|id> [--storage]
 ocd servers diagnose <name|id>
+ocd servers add <ip> --routing-address=<ip> [--name=X] [--user=root]
 ocd servers create --type=X --location=X
 ocd servers delete <name|id>
 ocd servers refresh
@@ -105,13 +123,22 @@ Remote-to-local copies only are supported.
 DNS has no mutation command. The panel displays records for the operator to
 create at any DNS provider.
 
-Buckets live in the Hetzner Object Storage account configured in Settings →
-Hetzner (region, access key, and secret key). Bucket creation and deletion require browser approval;
+Buckets live at the S3 endpoint configured in Settings → Infrastructure. Bucket creation and deletion require browser approval;
 deletion refuses non-empty buckets and never recursively removes objects.
 
-`ocd volumes` lists Hetzner volumes; local directories appear in
+`ocd volumes` lists block volumes; local directories appear in
 `ocd servers show <name|id> --storage` and `ocd app show <app> --storage`.
 Declare app-owned object access with manifest `storage` bindings. OCD creates
 and injects the scoped token during deployment. Use `ocd storage-readers create`
 for external read-only consumers such as a CDN. See
 [Environments and secrets](environments-and-secrets.md).
+
+## CI runners
+
+`ocd ci connect github --app-id=ID --installation-id=ID --private-key-file=PATH`
+connects a GitHub App. `ocd ci install --server=NAME --repository=OWNER/REPO`
+reserves a server. Add `--share-builds` to reuse an existing build worker, or
+use `--organization=ORG --runner-group=ID` for selected private repositories. Use `ocd ci ls`, `ocd ci status`, and
+`ocd ci <drain|resume|retry|remove> <name|id>` for lifecycle management.
+`ocd ci checks SOURCE_ID [--file=POLICY.json]` reads or updates deployment gates.
+See [CI runners](ci-runners.md) for setup, policies, and trust requirements.

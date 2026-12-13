@@ -13,8 +13,7 @@
 //                       routers on these.
 //
 // Internal app-to-app traffic does not touch Traefik — the per-host VIP proxy
-// (src/proxy/) owns it (port-less HTTP, natural ports, legacy internal_port
-// URLs).
+// (src/proxy/) owns it (port-less HTTP, natural ports).
 //
 // Static config rarely changes; when it does, the reconciler converges the
 // panel (rewrite + service restart) within one tick — steady-state ticks

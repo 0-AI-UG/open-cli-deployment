@@ -9,8 +9,8 @@ export const SECRET_MASK = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
 const SUSPICIOUS_SECRET_KEY =
   /(?:^|_)(?:PASSWORD|PASSWD|TOKEN|SECRET|SECRET_KEY|SECRET_ACCESS_KEY|CLIENT_SECRET|PRIVATE_KEY|API_KEY|ACCESS_KEY|ACCESS_KEY_ID|CREDENTIALS?|DATABASE_URL|REDIS_URL|MONGO_URL|CONNECTION_STRING|CONNECTION_URL|DSN)$/i;
 
-/** Names that should never be persisted as plaintext even when an older or
- * third-party client forgets to set `secret: true`. */
+/** Names that should never be persisted as plaintext even when a client
+ * forgets to set `secret: true`. */
 export function isSuspiciousSecretKey(key: string): boolean {
   return SUSPICIOUS_SECRET_KEY.test(key.trim());
 }
@@ -39,23 +39,13 @@ export type EnvVarsV2 = {
   entries: EnvVarEntry[];
 };
 
-/** Parse env vars from DB column. Handles both old Record<string,string> and v2 format. */
+/** Parse env vars from the DB column. */
 export function parseEnvVars(raw: string | null | undefined): EnvVarsV2 {
   if (!raw) return { version: 2, entries: [] };
   try {
     const parsed = JSON.parse(raw);
     if (parsed && parsed.version === 2 && Array.isArray(parsed.entries)) {
       return parsed as EnvVarsV2;
-    }
-    // Old format: plain Record<string, string>
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const entries: EnvVarEntry[] = Object.entries(parsed).map(([key, value]) => ({
-        key,
-        value: String(value),
-        secret: false,
-        updated_at: new Date().toISOString(),
-      }));
-      return { version: 2, entries };
     }
     return { version: 2, entries: [] };
   } catch {
@@ -174,9 +164,7 @@ export async function processIncomingEnvVars(
  *  port-less internal address behind the per-app VIP proxy. HTTP-routed apps
  *  (internal_protocol='http') get `http://<name>.ocd.internal` (the VIP
  *  listens on :80); TCP-routed apps get `tcp://<name>.ocd.internal:<container_port>`
- *  (the VIP mirrors the app's own port). The proxy also listens on the legacy
- *  internal_port so already-deployed apps' baked env keeps working.
- *  User-defined OCD_INTERNAL_* values retain their legacy override behavior.
+ *  (the VIP mirrors the app's own port). User-defined OCD_INTERNAL_* values win.
  *  OCD_DEPLOY_TARGET is always "production"; it is platform-owned and is
  *  re-applied after user env merge. */
 export function platformEnvVars(

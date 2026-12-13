@@ -16,14 +16,14 @@ const asUser = (cmd: string) => `su - deploy -c ${JSON.stringify(cmd)}`;
  * only be attached to one server at a time. Stateless apps move through
  * their placement instead (see ops/move.ts).
  */
-export type MigrateResult =
+export type MoveResult =
   | { ok: true; sourceServerName: string; targetServerName: string; fromCount: number; toCount: number; replicaId: number; withVolume?: boolean }
   | { ok: false; error: string };
 
-// Populated by migrateWithVolume as it advances so the saga's compensate hook
+// Populated by moveWithVolume as it advances so the saga's compensate hook
 // can undo whichever destructive steps had already completed. All fields optional;
 // presence indicates the action ran and may need reversal.
-export type VolumeMigrationContext = {
+export type VolumeMoveContext = {
   withVolume?: boolean;
   app?: App;
   replica?: Replica;
@@ -36,13 +36,13 @@ export type VolumeMigrationContext = {
   volumeMountChanged?: boolean;
 };
 
-export async function migrateVolumeReplica(
+export async function moveVolumeReplica(
   appId: number,
   replicaId: number,
   targetServerId: number,
   emit: ProgressFn,
-  rollbackCtx?: VolumeMigrationContext,
-): Promise<MigrateResult> {
+  rollbackCtx?: VolumeMoveContext,
+): Promise<MoveResult> {
   try {
     const app = db.getApp(appId);
     if (!app) throw new Error("App not found");
@@ -56,10 +56,10 @@ export async function migrateVolumeReplica(
     const allReplicas = db.getReplicas(appId);
     const replica = allReplicas.find((r) => r.id === replicaId);
 
-    // Idempotent-success probe: on saga retry after a successful migration that
+    // Idempotent-success probe: on saga retry after a successful move that
     // failed to finalize, the old replica row is gone. If a replica for this app
     // already lives on the target (and the volume too, when applicable), treat
-    // the migration as already done.
+    // the move as already done.
     if (!replica) {
       const onTarget = allReplicas.filter((r) => r.server_id === targetServerId);
       if (onTarget.length > 0) {
@@ -69,7 +69,7 @@ export async function migrateVolumeReplica(
               const info = await driver.inspect(app.volume_id, targetServer);
               if (!isAttachedTo(info, targetServer.id)) {
                 throw new Error(
-                  `Corrupted migration state: replica ${replicaId} is gone but volume is on ${info.attachment?.label ?? "<detached>"}, not target ${targetServer.name}`,
+                  `Corrupted move state: replica ${replicaId} is gone but volume is on ${info.attachment?.label ?? "<detached>"}, not target ${targetServer.name}`,
                 );
               }
             } catch (err) {
@@ -77,7 +77,7 @@ export async function migrateVolumeReplica(
             }
         }
         const count = allReplicas.length;
-        log("migrate", `Replica ${replicaId} already migrated to ${targetServer.name} on a prior attempt — returning success`);
+        log("move", `Replica ${replicaId} already moved to ${targetServer.name} on a prior attempt — returning success`);
         return {
           ok: true,
           sourceServerName: targetServer.name,
@@ -104,7 +104,7 @@ export async function migrateVolumeReplica(
       bindAddress,
       hostPort: replica.host_port,
       protocol: "tcp",
-      ownerType: "migration",
+      ownerType: "move",
       ownerId: `${app.id}:${replica.id}`,
     });
     const targetHostKey = targetServer.ssh_host_key || undefined;
@@ -123,27 +123,27 @@ export async function migrateVolumeReplica(
         );
       }
 
-      return await migrateWithVolume(app, replica, allReplicas, sourceServer, targetServer, emit, rollbackCtx, reservation);
+      return await moveWithVolume(app, replica, allReplicas, sourceServer, targetServer, emit, rollbackCtx, reservation);
     } finally {
       db.releaseHostPortReservation(reservation.id);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    log("migrate", `Failed to migrate replica ${replicaId}: ${msg}`);
+    log("move", `Failed to move replica ${replicaId}: ${msg}`);
     return { ok: false, error: msg };
   }
 }
 
-async function migrateWithVolume(
+async function moveWithVolume(
   app: App,
   replica: Replica,
   allReplicas: Replica[],
   sourceServer: NonNullable<ReturnType<typeof db.getServer>>,
   targetServer: NonNullable<ReturnType<typeof db.getServer>>,
   emit: ProgressFn,
-  rollbackCtx?: VolumeMigrationContext,
+  rollbackCtx?: VolumeMoveContext,
   reservation?: { id: number; server_id: number; bind_address: string; host_port: number },
-): Promise<MigrateResult> {
+): Promise<MoveResult> {
   const driver = requireStorageDriver(app.volume_driver);
   if (!driver.portable) {
     throw new Error(`Volume ${app.volume_id} uses non-portable storage driver ${driver.id} and cannot move between servers`);
@@ -157,11 +157,11 @@ async function migrateWithVolume(
   // Probe current volume location up front — this drives both the Phase B
   // skip logic AND whether `app.volume_mount` can be trusted as the original.
   // On a retry where the volume is already on target, app.volume_mount has
-  // likely already been rewritten to the canonical post-migration form, so we
+  // likely already been rewritten to the canonical post-move form, so we
   // can't safely restore it on rollback.
   const volumeInfoAtStart = await driver.inspect(volumeId, sourceServer);
   const attachError = driver.attachError(volumeInfoAtStart, targetServer);
-  if (attachError) throw new Error(`Cannot migrate: ${attachError}`);
+  if (attachError) throw new Error(`Cannot move: ${attachError}`);
   const volumeAlreadyOnTarget = isAttachedTo(volumeInfoAtStart, targetServer.id);
 
   if (rollbackCtx) {
@@ -171,7 +171,7 @@ async function migrateWithVolume(
     rollbackCtx.sourceServer = sourceServer;
     rollbackCtx.targetServer = targetServer;
     // Always preserve the mount string. Even on retries where app.volume_mount
-    // may already be in canonical post-migration form, in practice the pre/post
+    // may already be in canonical post-move form, in practice the pre/post
     // strings are identical for normally-deployed apps, and a missing -v flag
     // would silently strand the container on an anonymous Docker volume —
     // strictly worse than restoring a slightly-stale mount path.
@@ -181,12 +181,12 @@ async function migrateWithVolume(
   // Phase A — Stop source container. Probe for the container; if already gone,
   // skip the stop/rm but still mark destroyed (a prior attempt may have done it
   // and rollback needs to know).
-  emit("migrate", `Stopping ${replica.container_name} on ${sourceServer.name}...`);
+  emit("move", `Stopping ${replica.container_name} on ${sourceServer.name}...`);
   db.updateReplicaStatus(replica.id, "draining");
   try {
     await syncAppIngress(app.id);
   } catch (err) {
-    log("migrate", `Ingress sync during drain failed (continuing): ${err}`);
+    log("move", `Ingress sync during drain failed (continuing): ${err}`);
   }
 
   const probeCmd = asUser(`docker ps -a --filter name=^${replica.container_name}$ --format '{{.Names}}'`);
@@ -199,7 +199,7 @@ async function migrateWithVolume(
     await sshExec(sourceServer.ipv4, asUser(`docker stop -t 20 ${replica.container_name} 2>/dev/null || true`), sourceHostKey);
     await sshExec(sourceServer.ipv4, asUser(`docker rm -f ${replica.container_name} 2>/dev/null || true`), sourceHostKey);
   } else {
-    log("migrate", `Source container ${replica.container_name} already gone — skipping stop/rm`);
+    log("move", `Source container ${replica.container_name} already gone — skipping stop/rm`);
   }
   if (rollbackCtx) rollbackCtx.sourceContainerDestroyed = true;
 
@@ -208,7 +208,7 @@ async function migrateWithVolume(
   const detached = volumeInfoAtStart.attachment === null;
 
   if (volumeAlreadyOnTarget) {
-    log("migrate", `Volume ${volumeId} already on target ${targetServer.name} — skipping detach/attach`);
+    log("move", `Volume ${volumeId} already on target ${targetServer.name} — skipping detach/attach`);
     if (rollbackCtx) {
       rollbackCtx.volumeDetachedFromSource = true;
       rollbackCtx.volumeAttachedToTarget = true;
@@ -225,9 +225,9 @@ async function migrateWithVolume(
           blockName: `app-${app.id}`,
         });
       } catch (err) {
-        log("migrate", `removeVolumeBindMount on source failed (continuing): ${err}`);
+        log("move", `removeVolumeBindMount on source failed (continuing): ${err}`);
       }
-      emit("migrate", `Detaching volume from ${sourceServer.name}...`);
+      emit("move", `Detaching volume from ${sourceServer.name}...`);
       await driver.detach(volumeId, sourceServer);
       if (rollbackCtx) rollbackCtx.volumeDetachedFromSource = true;
     } else {
@@ -235,18 +235,18 @@ async function migrateWithVolume(
       if (rollbackCtx) rollbackCtx.volumeDetachedFromSource = true;
     }
 
-    emit("migrate", `Attaching volume to ${targetServer.name}...`);
+    emit("move", `Attaching volume to ${targetServer.name}...`);
     try {
       await driver.attach(volumeId, targetServer);
       if (rollbackCtx) rollbackCtx.volumeAttachedToTarget = true;
     } catch (attachErr) {
-      log("migrate", `Attach to target failed, attempting rollback to source: ${attachErr}`);
+      log("move", `Attach to target failed, attempting rollback to source: ${attachErr}`);
       try {
         await driver.attach(volumeId, sourceServer);
         if (rollbackCtx) rollbackCtx.volumeDetachedFromSource = false;
-        log("migrate", `Volume rolled back to source ${sourceServer.name}`);
+        log("move", `Volume rolled back to source ${sourceServer.name}`);
       } catch (rollbackErr) {
-        log("migrate", `Rollback attach also failed — volume left detached: ${rollbackErr}`);
+        log("move", `Rollback attach also failed — volume left detached: ${rollbackErr}`);
       }
       throw attachErr;
     }
@@ -295,13 +295,13 @@ async function migrateWithVolume(
     (r) => r.server_id === targetServer.id && r.id !== replica.id,
   );
   if (preExistingTarget) {
-    log("migrate", `Found pre-existing target replica ${preExistingTarget.container_name} from prior attempt — skipping replica start`);
+    log("move", `Found pre-existing target replica ${preExistingTarget.container_name} from prior attempt — skipping replica start`);
   } else {
-    emit("migrate", `Starting ${app.name} on ${targetServer.name}...`);
+    emit("move", `Starting ${app.name} on ${targetServer.name}...`);
     try {
       await addReplicas(app, targetServer, 1, emit, reservation);
     } catch (scaleErr) {
-      log("migrate", `Failed to start replica on target after volume move: ${scaleErr}`);
+      log("move", `Failed to start replica on target after volume move: ${scaleErr}`);
       throw scaleErr;
     }
   }
@@ -311,16 +311,16 @@ async function migrateWithVolume(
   const targetReplica = replicasAfterScale.find((candidate) =>
     candidate.server_id === targetServer.id && candidate.id !== replica.id
   );
-  if (!targetReplica) throw new Error("Target replica row missing after volume migration");
+  if (!targetReplica) throw new Error("Target replica row missing after volume move");
   if (replicasAfterScale.some((r) => r.id === replica.id)) {
     db.deleteReplica(replica.id);
   } else {
-    log("migrate", `Old replica row ${replica.id} already gone — skipping deleteReplica`);
+    log("move", `Old replica row ${replica.id} already gone — skipping deleteReplica`);
   }
 
   await syncAppIngress(app.id);
 
-  emit("migrate", `Migration complete — replica and volume now on ${targetServer.name}`);
+  emit("move", `Move complete — replica and volume now on ${targetServer.name}`);
   return {
     ok: true,
     sourceServerName: sourceServer.name,
@@ -332,13 +332,13 @@ async function migrateWithVolume(
   };
 }
 
-// Best-effort reversal of a partially-completed migrateWithVolume. Used by the
+// Best-effort reversal of a partially-completed moveWithVolume. Used by the
 // saga's compensate hook. Must never throw — caller still wants to mark the op
 // COMPENSATED even when full restoration isn't possible.
 type CompensateLog = (line: string) => void;
 
-export async function rollbackMigrateWithVolume(
-  rb: VolumeMigrationContext,
+export async function rollbackMoveWithVolume(
+  rb: VolumeMoveContext,
   logLine: CompensateLog,
 ): Promise<void> {
   const { app, sourceServer, targetServer } = rb;
@@ -407,7 +407,7 @@ export async function rollbackMigrateWithVolume(
 // time this runs the volume has been re-attached to source. Throws on failure
 // so the caller can surface MANUAL RECOVERY NEEDED.
 async function restartSourceReplica(
-  rb: VolumeMigrationContext,
+  rb: VolumeMoveContext,
   logLine: CompensateLog,
 ): Promise<void> {
   const { app, replica, sourceServer } = rb;

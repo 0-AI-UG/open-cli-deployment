@@ -127,9 +127,6 @@ OCD events are queued while ntfy is unavailable and retried after it recovers.
 The panel must be running to observe and publish events. Place ntfy on a
 separate server if desired; external monitoring covers total panel outages.
 
-This is a hard cut to app-based hosting. There is no conversion of the former
-special-purpose ntfy container or configuration.
-
 The Incidents page opens on active conditions and includes filters for all or
 resolved occurrences. Details show when the condition was first detected, when
 it opened after any grace period, its duration, and when it cleared. Active

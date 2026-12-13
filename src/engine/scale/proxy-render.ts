@@ -14,25 +14,18 @@ import type { DesiredState } from "./traefik-render.ts";
  * VIP front-port policy (the user-visible ports the proxy DNATs to its single
  * per-VIP listener — see src/proxy/nat.ts), all TCP:
  *
- *   - `internal_port` — backcompat for URLs baked against the old
- *     `<app>.ocd.internal:20005`-style Traefik entrypoints.
  *   - `container_port` — the port the app itself listens on, so a config that
  *     names the container's own port keeps working against the VIP.
  *   - `80` for HTTP apps — the port-less `http://<app>.ocd.internal` form.
  *
- * Deduplicated (container_port may be 80 or equal internal_port) and sorted
+ * Deduplicated (container_port may be 80) and sorted
  * so the rendered config is deterministic.
  */
 export function frontPorts(app: {
-  internalPort: number;
   containerPort: number;
   internalProtocol: "http" | "tcp";
 }): number[] {
-  // internalPort is legacy-compat only: containers deployed before the
-  // Traefik internal-ingress teardown still have `:200xx` URLs baked into
-  // their process env. Removable once the fleet's containers have all been
-  // recreated with fresh baked env.
-  const ports = new Set<number>([app.internalPort, app.containerPort]);
+  const ports = new Set<number>([app.containerPort]);
   if (app.internalProtocol === "http") ports.add(80);
   return [...ports].sort((a, b) => a - b);
 }
@@ -75,14 +68,10 @@ export function renderProxyConfigJson(state: DesiredState): string {
  * server's ocd-proxy has been confirmed live at least once
  * (`wasProxyEverReady`) — a later converge failure keeps these last-known-good
  * lines, since the proxy almost certainly still runs with its previous
- * config. A never-proven proxy, or an app without a VIP, emits NOTHING: the
- * legacy `<server-private-ip>` fallback pointed at the server's Traefik
- * internal entrypoints, which the port-based ingress teardown removed — such
- * a line would route internal calls to a closed port.
+ * config. A never-proven proxy, or an app without a VIP, emits nothing.
  */
 export function appHostsLine(
   app: { name: string; virtual_ip: string },
-  _serverPrivateIpv4: string,
   proxyEverReady: boolean,
 ): string | null {
   if (!proxyEverReady || !app.virtual_ip) return null;

@@ -274,18 +274,18 @@ export function assertSafeHostPath(hostPath: string, appName: string): void {
 /**
  * Server-side (web-deploy) manifest validator: a result-style adapter over the
  * canonical `DeployManifestSchema`. The schema is the single source of truth
- * for the manifest SHAPE and numeric BOUNDS — this function no longer restates
+ * for the manifest SHAPE and numeric BOUNDS — this function does not restate
  * them. It then layers the web-path-only semantic checks the schema doesn't
  * encode: the shared ingress rules (IP-allowlist format, health-check-path shape, public-port pool range,
  * and the HTTP-routing cross-field constraints). Unknown keys are tolerated
- * (forward-compat), matching the old behavior.
+ * here; the CLI rejects them.
  */
 export function validateDeployManifest(
   raw: unknown,
 ): { ok: true; manifest: DeployManifest } | { ok: false; error: string } {
   const parsed = DeployManifestSchema.safeParse(raw);
   if (!parsed.success) {
-    // Unknown keys are non-fatal here (forward-compat); surface the first real
+    // Unknown keys are non-fatal here; surface the first real
     // shape/bounds issue as a single human-readable string.
     const hard = parsed.error.issues.filter((i) => i.code !== "unrecognized_keys");
     const first = hard[0];

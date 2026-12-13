@@ -47,18 +47,6 @@ ocd runners install --server=ocd-build-1 --name=ocd-build-1
 ocd runners ls
 ```
 
-When converting a legacy GitHub Actions runner, obtain a fresh removal token
-once and provide it through an environment variable:
-
-```bash
-export GITHUB_RUNNER_REMOVE_TOKEN='...'
-ocd runners install --server=ocd-build-1 \
-  --removal-token-env=GITHUB_RUNNER_REMOVE_TOKEN
-```
-
-OCD deregisters and disables the old Actions runner before installing its own
-worker. The token is held only for that operation.
-
 ## Credentials
 
 OCD holds two distinct encrypted connections:

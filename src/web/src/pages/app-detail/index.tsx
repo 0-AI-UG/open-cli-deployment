@@ -128,7 +128,6 @@ export function AppDetailPage({ appId }: { appId: number }) {
         <PageHeader
           backHref="#/"
           backLabel="Apps"
-          eyebrow="App"
           title={app.name}
           meta={<>
             <StatusBadge

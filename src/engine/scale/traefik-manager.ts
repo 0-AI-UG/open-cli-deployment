@@ -13,7 +13,6 @@
 
 import * as db from "../../shared/db.ts";
 import { sshExec } from "../../shared/remote/index.ts";
-import { tryAcquire, release, NON_OP_HOLDER } from "../scheduler.ts";
 import {
   collectDesiredState,
   renderDynamicConfig,
@@ -56,30 +55,6 @@ function getPanelAccess(): ServerAccess | null {
     ipv4: panelServer.ipv4,
     hostKey: panelServer.ssh_host_key || undefined,
   };
-}
-
-/**
- * Every `ready` server with an IPv4. Traefik itself now runs on the panel only,
- * so this is used to enumerate the fleet for the reconciler's worker-teardown
- * pass (stop+disable stray ocd-traefik). A `creating`/`provisioning` box would
- * be a guaranteed SSH failure and a destroying one is gone, so both are skipped.
- */
-function getAllServerAccess(): ServerAccess[] {
-  return db
-    .getServers()
-    .filter((s) => s.ipv4 && s.status === "ready")
-    .map((s) => ({
-      name: s.name,
-      ipv4: s.ipv4,
-      hostKey: s.ssh_host_key || undefined,
-    }));
-}
-
-/** Ready servers other than the panel — the targets of the Traefik teardown
- *  pass. The panel is identified by IPv4 (its ServerAccess). */
-function getReadyNonPanelServers(): ServerAccess[] {
-  const panelIpv4 = getPanelAccess()?.ipv4;
-  return getAllServerAccess().filter((s) => s.ipv4 !== panelIpv4);
 }
 
 // Per-server write serialization. The reconciler tick and op-driven syncs run
@@ -346,9 +321,8 @@ export async function convergeServerTraefik(
   const panel = getPanelAccess();
   const isPanel = panel !== null && panel.ipv4 === server.ipv4;
 
-  // Log retention is independent of the Traefik binary/unit. Older hosts can
-  // have a healthy current binary but no logrotate file because the policy was
-  // added later; converge it directly and without a service restart.
+  // Log retention is independent of the Traefik binary/unit: converge it
+  // directly and without a service restart.
   await convergeRemoteFile(
     server,
     TRAEFIK_LOGROTATE_PATH,
@@ -401,78 +375,19 @@ export async function convergeServerTraefik(
   }
 }
 
-// Servers whose ocd-traefik we've already stopped+disabled this process
-// lifetime — the teardown SSH still runs every tick (cheap + idempotent, so a
-// server that comes back with Traefik re-enabled is caught), but we only log
-// the transition once to keep the reconciler log quiet.
-const traefikTornDown = new Set<string>();
-
-/**
- * Stop + disable a stray ocd-traefik on a non-panel server. Traefik runs on the
- * panel only now, so any worker still running it (installed by an older
- * OCD version) is torn down here. Reversible and idempotent: stop+disable only,
- * never deleting the binary or /etc/traefik, and `|| true` makes an
- * already-absent unit a no-op success.
- */
-async function teardownWorkerTraefik(server: ServerAccess): Promise<void> {
-  const result = await sshExec(
-    server.ipv4,
-    `systemctl disable --now ocd-traefik 2>/dev/null || true`,
-    server.hostKey,
-  );
-  if (result.exitCode !== 0) {
-    traefikTornDown.delete(server.ipv4);
-    throw new Error(
-      `ocd-traefik teardown failed on ${server.name}: ${result.stderr || result.stdout}`,
-    );
-  }
-  if (!traefikTornDown.has(server.ipv4)) {
-    traefikTornDown.add(server.ipv4);
-    log("teardown", `stopped + disabled ocd-traefik on ${server.name} (Traefik is panel-only)`);
-  }
-}
-
-/**
- * Stop + disable ocd-traefik on every ready non-panel server. Traefik runs on
- * the panel only, so this removes stray worker instances (installed by an older
- * OCD version) within one reconciler tick. Partial failure is tolerated — one
- * unreachable server never aborts the rest.
- */
-export async function reconcileWorkerTeardown(): Promise<void> {
-  await Promise.all(
-    getReadyNonPanelServers().map(async (server) => {
-      const serverId = db.getServers().find((row) => row.ipv4 === server.ipv4)?.id;
-      if (serverId === undefined) return;
-      const keys = [`server:${serverId}`];
-      const lock = tryAcquire(keys, NON_OP_HOLDER, "reconcile:worker-traefik");
-      if (!lock.ok) return;
-      try {
-        await teardownWorkerTraefik(server);
-      } catch (err) {
-        log("reconcile", `traefik teardown failed on ${server.name}: ${err}`);
-      } finally {
-        release(keys);
-      }
-    }),
-  );
-}
-
 /**
  * Reconciler entrypoint. Traefik runs on the panel only, so this converges the
  * PANEL's binary, static config, systemd unit, dynamic config, and its own
  * vhost onto desired state (rolling out static-config changes like a bumped
- * TRAEFIK_VERSION), then tears down any stray ocd-traefik on the workers.
- * Partial failure is tolerated — one unreachable server never aborts the rest.
+ * TRAEFIK_VERSION).
  */
 export async function reconcileTraefik(): Promise<void> {
   const state = collectDesiredState();
   const panel = getPanelAccess();
-  const converge = panel
-    ? convergeServerTraefik(panel, state).catch((err) =>
-        log("reconcile", `convergence failed on ${panel.name}: ${err}`),
-      )
-    : Promise.resolve();
-  await Promise.all([converge, reconcileWorkerTeardown()]);
+  if (!panel) return;
+  await convergeServerTraefik(panel, state).catch((err) =>
+    log("reconcile", `convergence failed on ${panel.name}: ${err}`),
+  );
 }
 
 /**
