@@ -78,7 +78,7 @@ async function ask(flag: string, question: string, fallback = ""): Promise<strin
 async function chooseServer(loggedIn: boolean): Promise<string> {
   if (!loggedIn) return ask("server", "Server name (see `ocd servers`)");
   const servers = await get<Array<{ name: string }>>("/api/servers");
-  if (servers.length === 0) throw new Error("The panel has no servers. Run: ocd servers create --type=cx23 --location=nbg1");
+  if (servers.length === 0) throw new Error("The panel has no servers. Add yours with `ocd servers add <ip>`, or rent one from Hetzner with `ocd servers create`");
   if (servers.length === 1) return servers[0]!.name;
   console.log(`${DIM}Servers:${RESET} ${servers.map((server) => server.name).join(", ")}`);
   const name = await ask("server", "Server to run on");

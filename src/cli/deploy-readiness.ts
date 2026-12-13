@@ -39,7 +39,7 @@ export async function ensureBuildReadiness(repository = "", image = ""): Promise
 
   throw new Error(
     "No build worker is online. Install one on a dedicated server with " +
-    "`ocd runners install --server=<name>` (create the server first with " +
-    "`ocd servers create --type=<type> --location=<location>` if needed).",
+    "`ocd runners install --server=<name>` (add one first with " +
+    "`ocd servers add <ip>` or `ocd servers create` if needed).",
   );
 }

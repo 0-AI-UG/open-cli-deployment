@@ -27,7 +27,7 @@ describe("publicPortsReadiness", () => {
 
   test("blocks on an unknown server or a port another app holds there", () => {
     expect(publicPortsReadiness({ ...manifest, placement: { "turn-9": 1 } }, [], fleet).action?.command)
-      .toBe("ocd servers create --type=<type> --location=<location> --name=turn-9");
+      .toBe("ocd servers add <ip> --routing-address=<ip> --name=turn-9");
     expect(publicPortsReadiness({ ...manifest, placement: { "9": 1 } }, [app("game", "Turn-1", [{ port: 3478, protocol: "udp" }])], fleet))
       .toMatchObject({ status: "blocked", detail: "3478/udp on turn-1 overlaps 3478/udp held by app game" });
     // Redeploying the same app is not a conflict with itself.

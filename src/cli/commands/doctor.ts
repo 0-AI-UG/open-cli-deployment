@@ -24,7 +24,7 @@ export function publicPortsReadiness(
     return {
       status: "blocked",
       detail: `placement names unknown server(s): ${missing.join(", ")}`,
-      action: { label: "Create the server", command: `ocd servers create --type=<type> --location=<location> --name=${missing[0]}` },
+      action: { label: "Add the server, or rent one with `ocd servers create`", command: `ocd servers add <ip> --routing-address=<ip> --name=${missing[0]}` },
     };
   }
   const conflicts = publicPortConflicts(

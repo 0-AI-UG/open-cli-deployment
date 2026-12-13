@@ -388,7 +388,7 @@ export function DashboardPage() {
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border bg-subtle text-muted"><Server size={16} /></span>
                     <div className="min-w-0">
                       <div className="truncate font-mono text-sm font-semibold text-fg">{server.name}</div>
-                      <div className="truncate text-xs text-muted">{[server.type?.toUpperCase(), server.location].filter(Boolean).join(" · ")}{server.ci_runner && server.build_worker ? " · build + CI worker" : server.ci_runner ? " · CI runner" : server.build_worker ? " · build worker" : ""}</div>
+                      <div className="truncate text-xs text-muted">{[server.type?.toUpperCase(), server.location].filter(Boolean).join(" · ") || server.ipv4}{server.ci_runner && server.build_worker ? " · build + CI worker" : server.ci_runner ? " · CI runner" : server.build_worker ? " · build worker" : ""}</div>
                     </div>
                   </div>
                   <StatusBadge status={server.status} />

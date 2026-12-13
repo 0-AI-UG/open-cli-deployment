@@ -58,7 +58,7 @@ export async function inspectDeployReadiness(input: {
   const actions: DeployReadiness["actions"] = [];
   if (buildDelivery && !online) actions.push({
     command: "ocd runners install --server=<name>",
-    label: "Install a build worker on a dedicated server (create one with `ocd servers create` if needed)",
+    label: "Install a build worker on a dedicated server (add one with `ocd servers add` or `ocd servers create` if needed)",
   });
   if (buildDelivery && (!registryConfigured || coversTarget === false)) {
     actions.push({ command: "ocd registry login", label: "Connect the build output registry" });

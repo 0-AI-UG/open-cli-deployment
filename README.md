@@ -17,7 +17,7 @@ on your servers, sets up HTTPS routing, and checks that it is healthy. A web pan
 shows what is running; the `ocd` CLI changes it.
 
 <p align="center">
-  <img src="docs/screenshots/demo.gif" alt="Creating a manifest with ocd init, deploying it with ocd deploy, and the running app in the OCD panel" width="900">
+  <img src="docs/screenshots/demo.gif" alt="Adding a server with ocd servers add, deploying an app to it with ocd deploy, and both servers in the OCD panel" width="900">
 </p>
 <p align="center"><sub>Recorded with the real CLI and panel on demo data; the server work is simulated and sped up.</sub></p>
 
@@ -60,9 +60,8 @@ ocd bootstrap --domain=panel.example.com                       # on a new Hetzne
 ```
 
 The second form creates one server and one volume, which Hetzner bills to you. OCD
-prints the DNS record to create and
-waits for it. It then opens the browser so you can create your account and passkey,
-and logs the CLI in.
+prints the DNS record to create and waits for it. It then opens the browser so you
+can create your account and passkey, and logs the CLI in.
 
 **3. Deploy an app**
 
@@ -74,6 +73,17 @@ ocd deploy
 
 `ocd deploy` prints the app's URL. Until you set a default app domain, that is a
 `nip.io` address with a self-signed certificate, so the browser shows a warning.
+
+**4. Add more servers**
+
+```sh
+ocd servers add 203.0.113.20 --routing-address=10.0.0.3   # one you have
+ocd servers create --type=cx23 --location=nbg1            # a new one at Hetzner
+```
+
+The routing address is where your other servers reach this one, usually its private
+network, WireGuard, or Tailscale address. OCD installs Docker and manages the
+server's firewall.
 
 See [Getting started](docs/getting-started.md) for app domains, building from a
 Dockerfile, upgrades, and removing everything again.
