@@ -11,6 +11,7 @@ import {
   startAppReplica,
   pullImmutableImage,
 } from "../../shared/remote/index.ts";
+import { isManagedDomain } from "../app-dns.ts";
 import { syncAllTraefik, syncAppIngress } from "../scale/traefik-manager.ts";
 import { replicaBindHost, appReplicaRunOpts } from "../scale/types.ts";
 import { attestReplica, hashEnvironment, latestDesiredImage } from "../revision.ts";
@@ -33,7 +34,9 @@ export async function destroyApp(appId: number): Promise<{ ok: boolean; error?: 
     db.markAppDeletionRequested(app.id);
 
     if (app.public && app.domain && !app.domain.endsWith(".nip.io")) {
-      log("destroyApp", `DNS cleanup is manual: remove the A record for ${app.domain} when it is no longer needed`);
+      log("destroyApp", isManagedDomain(app.domain)
+        ? `The A record for ${app.domain} is removed automatically if OCD created it`
+        : `DNS cleanup is manual: remove the A record for ${app.domain} when it is no longer needed`);
     }
 
     let cleanupFailed = false;

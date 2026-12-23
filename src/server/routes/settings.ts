@@ -3,6 +3,8 @@ import { requireAuthenticated } from "../lib/permissions.ts";
 import { handleError } from "../lib/utils.ts";
 import * as db from "../../shared/db.ts";
 import { getHetznerToken, HETZNER_API_TOKEN, secretStore, maskToken } from "../../shared/secret-store.ts";
+import { MANAGED_DNS_ZONE } from "../../engine/app-dns.ts";
+import { findDnsZone } from "../../engine/hetzner/dns.ts";
 import { hetzner } from "../../engine/hetzner/index.ts";
 import {
   getS3Credentials,
@@ -17,6 +19,7 @@ import {
 
 const isMasked = (value: string) => value === "****" || value.includes("...");
 const S3_SETTING_KEYS = new Set([S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY, S3_SECRET_KEY]);
+const APP_DOMAIN_KEYS = new Set(["default_domain_suffix", "manage_dns"]);
 
 const PLAIN_SETTING_KEYS = new Set([
   "oci_artifact_ref",
@@ -44,6 +47,7 @@ export async function handleGetSettings(request: Request): Promise<Response> {
         s3_secret_key: maskToken(s3SecretKey ?? ""),
         s3_configured: !!await getS3Credentials(),
         default_domain_suffix: s.default_domain_suffix ?? "",
+        manage_dns: !!s[MANAGED_DNS_ZONE],
         oci_artifact_ref: s.oci_artifact_ref ?? "",
         oci_registry_username: s.oci_registry_username ?? "",
         oci_registry_password: maskToken(registryPassword ?? ""),
@@ -70,7 +74,7 @@ export async function handleSaveSettings(request: Request): Promise<Response> {
     }
 
     for (const [key, rawValue] of Object.entries(settings)) {
-      if (S3_SETTING_KEYS.has(key)) continue;
+      if (S3_SETTING_KEYS.has(key) || APP_DOMAIN_KEYS.has(key)) continue;
       if (key === "require_2fa") {
         db.saveSetting(key, rawValue ? "1" : "0");
         continue;
@@ -103,16 +107,8 @@ export async function handleSaveSettings(request: Request): Promise<Response> {
           await secretStore.set(HETZNER_API_TOKEN, value);
         } else {
           await secretStore.delete(HETZNER_API_TOKEN);
+          db.saveSetting(MANAGED_DNS_ZONE, "");
         }
-      } else if (key === "default_domain_suffix") {
-        const suffix = value.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
-        if (suffix && !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(suffix)) {
-          return Response.json(
-            { error: "default_domain_suffix must be a valid DNS suffix such as apps.example.com" },
-            { status: 400, headers: corsHeaders },
-          );
-        }
-        db.saveSetting(key, suffix);
       } else if (key === "oci_registry_password" || key === "github_build_token") {
         if (value.includes("...") || value === "****") continue;
         if (value) await secretStore.set(key, value);
@@ -127,10 +123,41 @@ export async function handleSaveSettings(request: Request): Promise<Response> {
       }
     }
 
+    // Last, so that a token saved in the same request is used to find the zone.
+    if ([...APP_DOMAIN_KEYS].some((key) => Object.hasOwn(settings, key))) {
+      const error = await saveAppDomain(settings);
+      if (error) return Response.json({ error }, { status: 400, headers: corsHeaders });
+    }
+
     return Response.json({ ok: true }, { headers: corsHeaders });
   } catch (error) {
     return handleError(error);
   }
+}
+
+/** Save the default app domain and whether OCD creates its DNS records, which
+ *  needs a matching zone in Hetzner. Returns an error message, or null on success. */
+async function saveAppDomain(settings: Record<string, unknown>): Promise<string | null> {
+  const stored = db.getSettings();
+  const suffix = String(settings.default_domain_suffix ?? stored.default_domain_suffix ?? "")
+    .trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+  if (suffix && !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(suffix)) {
+    return "default_domain_suffix must be a valid DNS suffix such as apps.example.com";
+  }
+  let zone = "";
+  if (settings.manage_dns ?? !!stored[MANAGED_DNS_ZONE]) {
+    if (!suffix) return "Automatic DNS records need an app domain";
+    if (!await getHetznerToken()) return "Automatic DNS records need a Hetzner API token";
+    try {
+      zone = await findDnsZone(suffix) ?? "";
+    } catch (error) {
+      return `Could not read the DNS zones: ${error instanceof Error ? error.message : error}`;
+    }
+    if (!zone) return `No DNS zone for ${suffix} in the connected Hetzner project`;
+  }
+  db.saveSetting("default_domain_suffix", suffix);
+  db.saveSetting(MANAGED_DNS_ZONE, zone);
+  return null;
 }
 
 /** Save the S3 connection, verifying a changed one by listing buckets. Clearing

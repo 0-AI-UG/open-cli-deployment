@@ -16,6 +16,7 @@ import {
 import { rollingRedeploy } from "../scale/index.ts";
 import { parsePlacement } from "../../shared/placement.ts";
 import { syncHostFirewalls } from "../host-firewalls.ts";
+import { provideAppDns } from "../app-dns.ts";
 import { syncAppIngress } from "../scale/traefik-manager.ts";
 import { replicaBindHost } from "../scale/types.ts";
 import { replaceRoutedReplica } from "../scale/routed-replacement.ts";
@@ -455,6 +456,10 @@ const commitCandidateConfig: Step<RedeployInput, { committed: boolean; configRev
     }
     const before = db.getApp(ctx.input.appId);
     if (!before) throw new Error("App not found");
+    await provideAppDns(
+      { name: before.name, domain: ctx.input.candidate.domain ?? "" },
+      (line) => ctx.log(`[dns] ${line}`),
+    );
     const changes = await applyAppConfig(before.id, ctx.input.candidate, {
       userId: ctx.input.userId,
       log: (line) => ctx.log(`[config] ${line}`),

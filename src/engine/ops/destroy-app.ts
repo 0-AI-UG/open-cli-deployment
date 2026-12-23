@@ -5,6 +5,7 @@ import {
   sshExec,
   removeContainer,
 } from "../../shared/remote/index.ts";
+import { isManagedDomain } from "../app-dns.ts";
 import { syncAllTraefik } from "../scale/traefik-manager.ts";
 import { syncHostFirewalls } from "../host-firewalls.ts";
 import { requireStorageDriver } from "../storage/index.ts";
@@ -25,7 +26,9 @@ const markDeleting: Step<DestroyInput, { ok: true; hadPublicPorts?: true }> = {
     const app = db.getApp(ctx.input.appId);
     if (app) {
       if (app.public && app.domain && !app.domain.endsWith(".nip.io")) {
-        ctx.log(`DNS cleanup is manual: remove the A record for ${app.domain} when it is no longer needed`);
+        ctx.log(isManagedDomain(app.domain)
+          ? `The A record for ${app.domain} is removed automatically if OCD created it`
+          : `DNS cleanup is manual: remove the A record for ${app.domain} when it is no longer needed`);
       }
       db.markAppDeletionRequested(ctx.input.appId);
       if (db.appUsesHostNetwork(app)) return { ok: true, hadPublicPorts: true };
