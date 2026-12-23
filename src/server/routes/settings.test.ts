@@ -2,6 +2,7 @@ import { useTempDataDir, seedTestUser } from "../../shared/test-helpers.ts";
 useTempDataDir();
 
 import { describe, test, expect, mock, beforeEach } from "bun:test";
+import { FakeHetznerDns } from "../../engine/hetzner/fake-dns.test-helper.ts";
 
 // Bypass authentication, keeping the rest of the module real.
 const realPermissions = await import("../lib/permissions.ts");
@@ -21,6 +22,8 @@ const fakeHetzner = {
   verifyToken: async () => {},
 };
 mock.module("../../engine/hetzner/index.ts", () => ({ hetzner: fakeHetzner }));
+const fakeDns = new FakeHetznerDns();
+mock.module("../../engine/hetzner/api.ts", () => ({ hetznerApi: fakeDns.api }));
 const realS3 = await import("../../engine/object-storage/s3.ts");
 mock.module("../../engine/object-storage/s3.ts", () => ({
   ...realS3,
@@ -94,6 +97,57 @@ describe("handleSaveSettings: plain db settings", () => {
   test("rejects invalid default domain suffixes", async () => {
     const r = await handleSaveSettings(req({ default_domain_suffix: "https://bad.example/path" }));
     expect(r.status).toBe(400);
+  });
+
+  describe("automatic DNS records", () => {
+    const shown = async () => await (await handleGetSettings(req())).json() as Record<string, unknown>;
+    beforeEach(async () => {
+      fakeDns.reset("example.org");
+      db.saveSetting("default_domain_suffix", "");
+      db.saveSetting("managed_dns_zone", "");
+      await secretStore.set("hetzner_api_token", "t".repeat(64));
+    });
+
+    test("turns on for an app domain inside a zone of the connected project", async () => {
+      expect((await shown()).manage_dns).toBe(false);
+      const r = await handleSaveSettings(req({ default_domain_suffix: "apps.example.org", manage_dns: true }));
+      expect(r.status).toBe(200);
+      expect(db.getSettings().managed_dns_zone).toBe("example.org");
+      expect((await shown()).manage_dns).toBe(true);
+
+      await handleSaveSettings(req({ manage_dns: false }));
+      expect(db.getSettings().managed_dns_zone).toBe("");
+      expect(db.getSettings().default_domain_suffix).toBe("apps.example.org");
+    });
+
+    test("saves nothing when the zone is missing, unreadable, or there is no token", async () => {
+      const refuse = async (message: RegExp) => {
+        const r = await handleSaveSettings(req({ default_domain_suffix: "example.net", manage_dns: true }));
+        expect(r.status).toBe(400);
+        expect((await r.json() as { error: string }).error).toMatch(message);
+        expect(db.getSettings().default_domain_suffix).toBe("");
+        expect(db.getSettings().managed_dns_zone).toBe("");
+      };
+      await refuse(/no DNS zone for example\.net/i);
+      fakeDns.fail = "Rate limit exceeded";
+      await refuse(/could not read the DNS zones: rate limit/i);
+      await secretStore.delete("hetzner_api_token");
+      await refuse(/need a Hetzner API token/i);
+    });
+
+    test("a changed app domain is checked again, and removing the token turns it off", async () => {
+      await handleSaveSettings(req({ default_domain_suffix: "example.org", manage_dns: true }));
+      const r = await handleSaveSettings(req({ default_domain_suffix: "example.net" }));
+      expect(r.status).toBe(400);
+      expect(db.getSettings().default_domain_suffix).toBe("example.org");
+
+      await handleSaveSettings(req({ hetzner_api_token: "" }));
+      expect((await shown()).manage_dns).toBe(false);
+    });
+
+    test("the zone itself cannot be set directly", async () => {
+      expect((await handleSaveSettings(req({ managed_dns_zone: "example.org" }))).status).toBe(400);
+    });
   });
 
   test("rejects removed provider and DNS settings instead of persisting them", async () => {

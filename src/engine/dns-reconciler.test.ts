@@ -8,10 +8,20 @@ let answers: string[] = [];
 let queryError: Error | null = null;
 let osAnswers: string[] = [];
 let osError: Error | null = null;
+let zoneAnswers: string[] = [];
+let zoneError: Error | null = null;
 
 mock.module("node:dns/promises", () => ({
   resolve4: mock(async () => { if (queryError) throw queryError; return answers; }),
   lookup: mock(async () => { if (osError) throw osError; return osAnswers.map(address => ({ address, family: 4 })); }),
+  resolveNs: mock(async () => ["ns1.example.net"]),
+  Resolver: class {
+    setServers() {}
+    async resolve4() {
+      if (zoneError) throw zoneError;
+      return zoneAnswers;
+    }
+  },
 }));
 
 import * as db from "../shared/db.ts";
@@ -34,6 +44,10 @@ beforeEach(() => {
   queryError = null;
   osAnswers = [];
   osError = null;
+  zoneAnswers = [];
+  zoneError = null;
+  db.saveSetting("default_domain_suffix", "");
+  db.saveSetting("managed_dns_zone", "");
   db.deletePanel();
   const server = db.insertServer({
     name: `dns-panel-${randomSuffix()}`,
@@ -118,6 +132,37 @@ describe("provider-neutral DNS instructions", () => {
     expect(result.status).toBe("not_applicable");
     expect(result.record).toBeNull();
     expectNoProviderMutation();
+  });
+
+  describe("with automatic records", () => {
+    beforeEach(() => {
+      db.saveSetting("default_domain_suffix", "apps.example.com");
+      db.saveSetting("managed_dns_zone", "example.com");
+      answers = ["203.0.113.10"]; // the name servers below, once they respond
+    });
+
+    test("believes the zone's own name servers, not a resolver that remembers the missing name", async () => {
+      zoneAnswers = ["203.0.113.10"];
+      osError = queryError = null;
+      const result = await reconcileAppDns(makeApp("docs.apps.example.com").id);
+      expect(result.status).toBe("correct");
+
+      zoneError = Object.assign(new Error("no such name"), { code: "ENOTFOUND" });
+      const missing = await reconcileAppDns(makeApp("new.apps.example.com").id);
+      expect(missing.status).toBe("pending");
+      expect(missing.message).toMatch(/creates this record automatically/i);
+    });
+
+    test("falls back to the resolver when no name server responds", async () => {
+      zoneError = Object.assign(new Error("query timed out"), { code: "ETIMEOUT" });
+      expect((await reconcileAppDns(makeApp("slow.apps.example.com").id)).status).toBe("correct");
+    });
+
+    test("keeps the manual instruction outside the app domain", async () => {
+      answers = [];
+      const result = await reconcileAppDns(makeApp("www.example.com").id);
+      expect(result.message).toMatch(/create this record with your DNS provider/i);
+    });
   });
 
   test("deletion intent leaves DNS untouched and gives manual cleanup guidance", async () => {

@@ -2,6 +2,7 @@ import { reconcileNtfyService } from "../ntfy/service.ts";
 import { applyAppConfig } from "../../shared/app-config.ts";
 import * as db from "../../shared/db.ts";
 import type { DeployRequest } from "../../shared/rpc.ts";
+import { provideAppDns } from "../app-dns.ts";
 import { syncAppIngress } from "../scale/traefik-manager.ts";
 import { registerOp } from "./registry.ts";
 import type { OpKindDefinition, Step } from "../types.ts";
@@ -15,6 +16,8 @@ const apply: Step<ApplyAppConfigInput, { changed: string[] }> = {
   name: "apply_config",
   label: "Apply desired configuration",
   async run(ctx) {
+    const { app_name: name, domain = "" } = ctx.input.spec;
+    await provideAppDns({ name, domain }, (line) => ctx.log(`[dns] ${line}`));
     const changes = await applyAppConfig(ctx.input.appId, ctx.input.spec, {
       userId: ctx.input.userId,
       log: (line) => {

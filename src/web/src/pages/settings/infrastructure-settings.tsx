@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { get, put } from "../../api/client.ts";
-import { Card, CardHeader, Btn, Badge, Field, DataRow, SkeletonCard, showToast } from "../../components/ui.tsx";
+import { Card, CardHeader, Btn, Badge, Checkbox, Field, DataRow, SkeletonCard, showToast } from "../../components/ui.tsx";
 import { Database, Globe, Save } from "lucide-react";
 import { HetznerIcon } from "../../components/brand-icons";
 
@@ -13,6 +13,7 @@ export function InfrastructureSettings() {
   const [form, setForm] = useState({
     hetzner_api_token: "", s3_endpoint: "", s3_region: "", s3_access_key: "", s3_secret_key: "",
     default_domain_suffix: "",
+    manage_dns: false,
   });
   const [storageEditing, setStorageEditing] = useState(false);
   const [hetznerEditing, setHetznerEditing] = useState(false);
@@ -27,6 +28,7 @@ export function InfrastructureSettings() {
       s3_access_key: s.s3_access_key ?? "",
       s3_secret_key: s.s3_secret_key ?? "",
       default_domain_suffix: s.default_domain_suffix ?? "",
+      manage_dns: s.manage_dns === true,
     });
   };
 
@@ -36,7 +38,7 @@ export function InfrastructureSettings() {
   const setF = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  const save = async (payload: Record<string, string>, done: () => void, message: string) => {
+  const save = async (payload: Record<string, string | boolean>, done: () => void, message: string) => {
     setSaving(true);
     try {
       await put("/api/settings", payload);
@@ -96,13 +98,13 @@ export function InfrastructureSettings() {
         <CardHeader
           icon={<HetznerIcon size={15} />}
           title="Hetzner Cloud"
-          description="Optional, for renting servers and volumes from OCD"
+          description="Optional, for renting servers and volumes and creating DNS records from OCD"
           actions={<Btn size="xs" onClick={() => setHetznerEditing((open) => !open)}>{hetznerEditing ? "Close" : "Edit"}</Btn>}
         />
         {!hetznerEditing && <DataRow label="Status">{status.hetzner ? <Badge tone="success">Connected</Badge> : <Badge>Not configured</Badge>}</DataRow>}
         {hetznerEditing && <div className="animate-slide-up">
           <div className="px-4">
-            <Field divider label="API token" align="start" hint="Needs read & write access. Servers you add yourself with ocd servers add do not need it.">
+            <Field divider label="API token" align="start" hint="Needs read & write access. Removing it also turns automatic DNS records off. Servers you add yourself with ocd servers add do not need it.">
               <input type="password" value={form.hetzner_api_token} onChange={setF("hetzner_api_token")} placeholder="Hetzner API token" autoComplete="new-password" />
             </Field>
           </div>
@@ -120,16 +122,24 @@ export function InfrastructureSettings() {
           description={form.default_domain_suffix || "No default app domain"}
           actions={<Btn size="xs" onClick={() => setDomainEditing((open) => !open)}>{domainEditing ? "Close" : "Edit"}</Btn>}
         />
-        {!domainEditing && <DataRow label="App domain" mono>{form.default_domain_suffix || <span className="font-sans text-sm text-muted">Not set</span>}</DataRow>}
+        {!domainEditing && <>
+          <DataRow label="App domain" mono>{form.default_domain_suffix || <span className="font-sans text-sm text-muted">Not set</span>}</DataRow>
+          <DataRow label="DNS records">{form.manage_dns ? <Badge tone="success">Automatic</Badge> : <Badge>Manual</Badge>}</DataRow>
+        </>}
         {domainEditing && <div className="animate-slide-up">
           <div className="px-4">
-            <Field divider label="App domain" align="start" hint="Used as the default domain suffix. OCD shows the DNS records to create but never changes DNS.">
+            <Field divider label="App domain" align="start" hint="An app without its own domain gets its name under this domain.">
               <input type="text" className="font-mono" value={form.default_domain_suffix} onChange={setF("default_domain_suffix")} placeholder="apps.example.com" />
+            </Field>
+            <Field divider label="DNS records" align="start" hint={status.hetzner
+              ? "OCD creates the A record of every public app under the app domain and removes it with the app. It never touches records it did not create. The domain's DNS must be in the connected Hetzner project."
+              : "Connect Hetzner Cloud above to let OCD create the records."}>
+              <Checkbox label="Create automatically" checked={form.manage_dns} disabled={!status.hetzner && !form.manage_dns} onChange={(manage_dns) => setForm((f) => ({ ...f, manage_dns }))} />
             </Field>
           </div>
           <div className={FORM_FOOTER}>
             <Btn onClick={() => setDomainEditing(false)}>Cancel</Btn>
-            <Btn variant="primary" loading={saving} onClick={() => save({ default_domain_suffix: form.default_domain_suffix }, () => setDomainEditing(false), "App domain saved")}><Save size={14} /> Save</Btn>
+            <Btn variant="primary" loading={saving} onClick={() => save({ default_domain_suffix: form.default_domain_suffix, manage_dns: form.manage_dns }, () => setDomainEditing(false), "App domain saved")}><Save size={14} /> Save</Btn>
           </div>
         </div>}
       </Card>
