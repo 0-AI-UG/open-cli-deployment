@@ -31,5 +31,26 @@ export function splitDomain(domain: string, baseDomains: string[]): { base: stri
   return { base, subdomain: name === base ? "" : name.slice(0, -(base.length + 1)) };
 }
 
+/** A base domain with its wildcard record as observed in DNS and the apps using it. */
+export type BaseDomainStatus = {
+  domain: string;
+  apps: string[];
+  wildcard: {
+    status: "pending" | "correct" | "conflicting" | "not_applicable";
+    record: { type: "A"; name: string; value: string } | null;
+    observedValues: string[];
+    message: string;
+  };
+};
+
+/** The full hostname for a `domain` from a manifest or command. A name without
+ *  a dot is under the default base domain. */
+export function expandDomain(domain: string, baseDomains: string[]): string {
+  const name = domain.trim().toLowerCase();
+  if (!name || name.includes(".")) return name;
+  if (!baseDomains[0]) throw new Error(`Domain "${name}" needs a base domain. Add one with \`ocd domains add <domain>\``);
+  return `${name}.${baseDomains[0]}`;
+}
+
 export const joinDomain = (subdomain: string, base: string): string =>
   subdomain ? `${subdomain}.${base}` : base;

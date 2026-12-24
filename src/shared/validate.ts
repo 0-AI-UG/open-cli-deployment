@@ -395,7 +395,8 @@ export function validateDeployRequest(req: {
     if (req.public === false) {
       return { valid: false, error: "Private apps cannot have a public domain" };
     }
-    const domainResult = validateDomain(req.domain);
+    // A name without a dot is under the default base domain.
+    const domainResult = validateDomain(req.domain.includes(".") ? req.domain : `${req.domain}.example.com`);
     if (!domainResult.valid) return { valid: false, error: `Domain: ${domainResult.error}` };
   }
 

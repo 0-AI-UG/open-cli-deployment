@@ -1,6 +1,6 @@
 import * as db from "../../shared/db.ts";
 import { assertDomainUsable } from "../../shared/app-config.ts";
-import { splitDomain } from "../../shared/base-domains.ts";
+import { expandDomain, splitDomain } from "../../shared/base-domains.ts";
 import { validateDomain } from "../../shared/validate.ts";
 import { observeBaseDomain } from "../../engine/dns-reconciler.ts";
 import { corsHeaders } from "../lib/cors.ts";
@@ -33,21 +33,23 @@ export async function handleSetAppDomain(request: Request, appId: number): Promi
     if (!app) return fail("App not found", 404);
     if (!app.public) return fail("Private apps cannot have a public domain");
     const body = await request.json().catch(() => null) as { domain?: unknown } | null;
-    const result = validateDomain(String(body?.domain ?? ""));
-    if (!result.valid) return fail(result.error);
+    let domain: string;
     try {
-      if (result.value !== app.domain) assertDomainUsable(app.name, result.value);
+      const result = validateDomain(expandDomain(String(body?.domain ?? ""), db.getBaseDomains()));
+      if (!result.valid) return fail(result.error);
+      domain = result.value;
+      assertDomainUsable(app.name, domain);
     } catch (error) {
       return fail((error as Error).message);
     }
     const { opId } = enqueue({
       kind: "set_app_domain",
       resourceKeys: [`app:${app.id}`],
-      input: { appId: app.id, domain: result.value },
-      trigger: "ui",
+      input: { appId: app.id, domain },
+      trigger: actor.client === "cli" ? "cli" : "ui",
       triggeredBy: actor.userId,
     });
-    return Response.json({ op_id: opId }, { status: 202, headers: corsHeaders });
+    return Response.json({ op_id: opId, domain }, { status: 202, headers: corsHeaders });
   } catch (error) {
     return handleError(error);
   }

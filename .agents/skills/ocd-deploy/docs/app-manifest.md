@@ -112,7 +112,10 @@ Secrets propagate from referenced values; mark other sensitive outputs with
 
 Primary volumes are grow-only. Omission of `environment` detaches a standalone
 app; stack members inherit their stack selection. Explicit `null` detaches.
-Domain omission retains its existing value; an empty string clears it.
+`domain` is a full hostname under a base domain (`"shop.example.com"`), or a name
+under the default base domain (`"shop"`). A new app without one gets its app name.
+Omission retains an existing app's value; an empty string clears it. Changing it
+only updates routing.
 
 ## Public ports
 

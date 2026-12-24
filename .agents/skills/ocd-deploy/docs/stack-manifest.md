@@ -23,7 +23,8 @@ App entries support:
 
 - `apps.<key>.manifest`: required child manifest path relative to the stack;
 - `apps.<key>.needs`: app keys that must become healthy first;
-- `apps.<key>.domain`: override the child domain;
+- `apps.<key>.domain`: override the child domain, a hostname or a name under the
+  default base domain;
 - `apps.<key>.public`: override child public routing;
 - `apps.<key>.placement`: replace the child manifest's `placement` (same shape:
   server name or ID -> replica count).

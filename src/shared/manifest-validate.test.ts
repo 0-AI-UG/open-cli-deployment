@@ -276,6 +276,13 @@ describe("validateDeployManifest", () => {
     ).not.toThrow();
   });
 
+  test("domain is a hostname or a name under the default base domain", () => {
+    const check = (domain: string) => () =>
+      validateDeployManifest({ name: "web", volume: null, placement: { "server-2": 1 }, build: BUILD, domain }, "a/.ocd-deploy.json");
+    for (const domain of ["shop", "shop.example.com", ""]) expect(check(domain)).not.toThrow();
+    for (const domain of ["https://shop.example.com", "*.example.com", "shop.", "my shop"]) expect(check(domain)).toThrow("domain");
+  });
+
   test("basic auth, sticky sessions, IP allowlists, host bind mounts and public raw ports are rejected as unknown keys", () => {
     for (const removed of [
       { auth: { enabled: false } },

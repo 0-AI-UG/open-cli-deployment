@@ -86,7 +86,7 @@ recreate external readers.
 
 ## DNS
 
-DNS stays operator-managed. Add base domains in Settings → Infrastructure,
+DNS stays operator-managed. Add base domains with `ocd domains add <domain>`,
 then create one wildcard `A` record for each at your DNS provider.
 
 ## Dedicated build capacity

@@ -15,6 +15,7 @@ const schema = {
   name: { type: "string" as const },
   port: { type: "string" as const },
   server: { type: "string" as const },
+  domain: { type: "string" as const },
   "image-repository": { type: "string" as const },
   force: { type: "boolean" as const },
   help: { type: "boolean" as const, aliases: ["h"] },
@@ -33,6 +34,8 @@ ${BOLD}Options:${RESET}
   --name=NAME               App name (default: directory or image name)
   --port=PORT               Port the container listens on (default: Dockerfile EXPOSE)
   --server=NAME             Server to run on (default: the only server on the panel)
+  --domain=NAME             Public address: a name under the default base domain, or
+                            a full hostname (default: the app name)
   --image-repository=REF    Where OCD pushes builds (default: the connected registry)
   --force                   Replace an existing ${MANIFEST}`);
 }
@@ -146,6 +149,7 @@ export async function init(args: string[]): Promise<void> {
     suggested_app_name: name,
     container_port: port ?? exposed ?? Number(await ask("port", "Port the container listens on")),
     placement: { [text("server") || await chooseServer(loggedIn)]: 1 },
+    ...(text("domain") ? { domain: text("domain") } : {}),
     health_check: { path: "/" },
     volume: null,
   };

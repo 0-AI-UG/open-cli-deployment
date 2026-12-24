@@ -240,6 +240,35 @@ describe("desired app configuration", () => {
   });
 });
 
+describe("app domains", () => {
+  const spec = (app: { name: string }, extra: object) => ({
+    app_name: app.name, image_ref: IMAGE_REF, container_port: 3000, placement: placement(), ...extra,
+  });
+
+  test("resolves names under the default base domain and refuses other domains", async () => {
+    db.saveBaseDomains(["example.com", "example.net"]);
+    try {
+      const { app } = seedApp();
+      const other = seedApp().app;
+      const name = `shop-${randomSuffix()}`;
+      const change = (domain?: string) => diffAppConfig(app, spec(app, { domain })).find(({ field }) => field === "domain")?.after;
+      expect(change(name)).toBe(`${name}.example.com`);
+      expect(change(`${name}.example.net`)).toBe(`${name}.example.net`);
+      expect(change()).toBeUndefined();
+      expect(() => change("shop.example.org")).toThrow("not under a base domain");
+      expect(() => change(other.domain)).toThrow("already used by app");
+      await applyAppConfig(app.id, spec(app, { domain: name }));
+      expect(db.getApp(app.id)!.domain).toBe(`${name}.example.com`);
+      await applyAppConfig(app.id, spec(app, { public: false }));
+      expect(db.getApp(app.id)!.domain).toBe("");
+      await applyAppConfig(app.id, spec(app, { public: true }));
+      expect(db.getApp(app.id)!.domain).toBe(`${app.name}.example.com`);
+    } finally {
+      db.saveBaseDomains([]);
+    }
+  });
+});
+
 describe("placement changes", () => {
   const volumeRequest = (app: db.AppRow, target: string) => ({
     apply_mode: "manifest" as const,

@@ -69,7 +69,7 @@ volume ID before the server marks the confirmation approved.
 
 | Action | Confirmation | Environment | Managed volume | Other effects |
 |---|---|---|---|---|
-| Delete app | Web UI always | retained | detached/retained | containers and ingress removed; DNS cleanup shown as manual |
+| Delete app | Web UI always | retained | detached/retained | containers and ingress removed; DNS is never changed |
 | Delete server | Web UI always | retained | workload volumes retained | cascades through assigned workloads, then deletes a rented machine or releases your own |
 | Delete stack | Web UI always | retained | member volumes detached/retained | all recorded apps destroyed |
 | Delete environment | Web UI always | explicitly deleted only if unused | n/a | fails while apps link it |

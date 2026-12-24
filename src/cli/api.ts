@@ -312,6 +312,7 @@ export async function apiRequest<T>(
 }
 
 export interface App {
+  dns_instruction?: import("../shared/base-domains.ts").BaseDomainStatus["wildcard"];
   id: number;
   name: string;
   status: string;

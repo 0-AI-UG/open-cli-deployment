@@ -145,7 +145,7 @@ export async function reconcileAppDns(
     if (app.deletion_requested_at || !app.public || !app.domain) {
       const result = notApplicable(
         app.deletion_requested_at
-          ? "The app is being removed; delete its DNS record manually if it is no longer needed"
+          ? "The app is being removed; if it has a DNS record of its own, delete that manually"
           : "Private and raw-only apps do not require a DNS instruction",
         app.domain || "",
       );

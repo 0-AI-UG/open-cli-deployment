@@ -1,6 +1,7 @@
-import { get, post } from "../api.ts";
+import { get, getApps, post, type App } from "../api.ts";
+import { describeDns } from "./app.ts";
 import { followOp } from "../ops.ts";
-import { BOLD, DIM, GREEN, RED, RESET } from "../format.ts";
+import { BOLD, DIM, GREEN, RED, RESET, YELLOW } from "../format.ts";
 import {
   manifestRepoLocation,
   readManifest,
@@ -71,11 +72,9 @@ function sourceRevision(manifestPath: string, required: boolean): string | undef
   }
 }
 
-/** Public address of a freshly deployed app, if it has one. */
-async function publicUrl(appName: string): Promise<string | null> {
-  const apps = await get<Array<{ name: string; domain?: string; public?: boolean | number }>>("/api/apps").catch(() => []);
-  const app = apps.find((candidate) => candidate.name === appName);
-  return app?.public && app.domain ? `https://${app.domain}` : null;
+/** A freshly deployed app, for its public address and DNS state. */
+async function deployedApp(appName: string): Promise<App | undefined> {
+  return (await getApps().catch(() => [])).find((candidate) => candidate.name === appName);
 }
 
 export async function deploy(args: string[]): Promise<void> {
@@ -182,6 +181,7 @@ ${BOLD}Options:${RESET}
   if (dryRun) {
     const existing = existingApp;
     if (!existing) {
+      await post("/api/apps/deploy", { ...body, dry_run: true });
       console.log(`\n${GREEN}Would create ${BOLD}${body.app_name}${RESET} from ${manifestPath}.`);
       return;
     }
@@ -252,8 +252,11 @@ ${BOLD}Options:${RESET}
 
   const result = await followOp(op_id);
   if (result.ok) {
-    const url = await publicUrl(body.app_name);
+    const app = await deployedApp(body.app_name);
+    const url = app?.public && app.domain ? `https://${app.domain}` : null;
     console.log(`\n${GREEN}Deploy complete!${RESET}${url ? ` ${BOLD}${url}${RESET}` : ""}`);
+    const dns = app?.dns_instruction?.status;
+    if (dns === "pending" || dns === "conflicting") console.log(`${YELLOW}DNS ${describeDns(app!)}${RESET}`);
   } else {
     console.error(`\n${RED}Deploy failed: ${result.error || "unknown error"}${RESET}`);
     process.exit(1);

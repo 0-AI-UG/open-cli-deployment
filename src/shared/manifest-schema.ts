@@ -251,6 +251,11 @@ const placementSchema = z.record(
   { error: 'expected object { "<server name>": <replicas>, ... }' },
 ).refine((value) => Object.keys(value).length > 0, { error: "expected at least one server" });
 
+const domainSchema = z.string({ error: "expected string" }).regex(
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*)?$/i,
+  { error: 'expected a hostname such as "shop.example.com", or a name such as "shop" under the default base domain' },
+);
+
 export const DeployManifestSchema = z
   .object({
     $schema: z.literal(1, { error: "expected 1" }).optional(),
@@ -283,8 +288,8 @@ export const DeployManifestSchema = z
       error: "expected null or object { size, id?, path? }",
     }),
     suggested_app_name: z.string({ error: "expected string" }).optional(),
-    /** Custom public domain. */
-    domain: z.string({ error: "expected string" }).optional(),
+    /** Public hostname under a base domain, or a name under the default one. */
+    domain: domainSchema.optional(),
     /** Required explicit placement: server name (or numeric id) -> replica count. */
     placement: placementSchema,
     public: z.boolean({ error: "expected boolean" }).optional(),
@@ -358,7 +363,7 @@ const stackAppSchema = z
         error: "expected array of app keys",
       })
       .optional(),
-    domain: z.string({ error: "expected string" }).optional(),
+    domain: domainSchema.optional(),
     public: z.boolean({ error: "expected boolean" }).optional(),
     /** Replaces the child manifest's placement for this stack member. */
     placement: placementSchema.optional(),

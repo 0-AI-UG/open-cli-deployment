@@ -137,7 +137,7 @@ export async function handleDeployStack(request: Request): Promise<Response> {
         const existingApp = db.getAppByName(`${req.name}-${app.key}`);
         if (existingApp) assertPlacementChangeAllowed(existingApp, app.volume_size ?? 0, placement);
         else assertPlacementUsable(placement);
-        if (app.domain && app.domain !== existingApp?.domain) assertDomainUsable(`${req.name}-${app.key}`, app.domain);
+        assertDomainUsable(`${req.name}-${app.key}`, app.domain);
       } catch (error) {
         return Response.json({ ok: false, error: `App "${app.key}": ${(error as Error).message}` }, { status: 400, headers: corsHeaders });
       }

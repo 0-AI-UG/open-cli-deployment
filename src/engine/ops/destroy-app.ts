@@ -25,7 +25,7 @@ const markDeleting: Step<DestroyInput, { ok: true; hadPublicPorts?: true }> = {
     const app = db.getApp(ctx.input.appId);
     if (app) {
       if (app.public && app.domain && !app.domain.endsWith(".nip.io")) {
-        ctx.log(`DNS cleanup is manual: remove the A record for ${app.domain} when it is no longer needed`);
+        ctx.log(`${app.domain} may still have a DNS record of its own; a wildcard record needs no cleanup`);
       }
       db.markAppDeletionRequested(ctx.input.appId);
       if (db.appUsesHostNetwork(app)) return { ok: true, hadPublicPorts: true };

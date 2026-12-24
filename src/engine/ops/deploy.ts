@@ -24,6 +24,7 @@ import {
 } from "../../shared/remote/index.ts";
 import { syncAppIngress, syncAllTraefik } from "../scale/traefik-manager.ts";
 import { replicaBindHost } from "../scale/types.ts";
+import { expandDomain } from "../../shared/base-domains.ts";
 import { validateDeployRequest } from "../../shared/validate.ts";
 import { createMasker } from "../../shared/mask.ts";
 import { platformEnvVars } from "../../shared/env-crypto.ts";
@@ -119,12 +120,12 @@ async function deploymentMasker(input: DeployInput, userId: string, additionalSe
  *  without base domains, nip.io remains the zero-configuration fallback. */
 export function resolveAppDomain(
   req: { app_name: string; domain?: string; public?: boolean },
-  baseDomain: string | undefined,
+  baseDomains: string[],
   ingressIp: string,
 ): { domain: string } {
   if (req.public === false) return { domain: "" };
-  if (req.domain) return { domain: req.domain };
-  return { domain: `${req.app_name}.${baseDomain ?? `${ingressIp}.nip.io`}` };
+  if (!req.domain && !baseDomains[0]) return { domain: `${req.app_name}.${ingressIp}.nip.io` };
+  return { domain: expandDomain(req.domain || req.app_name, baseDomains) };
 }
 
 // --- Steps ----------------------------------------------------------------
@@ -148,7 +149,7 @@ const resolvePlacementStep: Step<DeployInput, ServerOut> = {
     const placement = resolveRequestPlacement(req);
     assertPlacementUsable(placement);
     assertPublicPortsAvailable(req.app_name, req.public_ports ?? [], placement);
-    assertDomainUsable(req.app_name, resolveAppDomain(req, db.getBaseDomains()[0], "").domain);
+    assertDomainUsable(req.app_name, resolveAppDomain(req, db.getBaseDomains(), "").domain);
     const servers = Object.keys(placement).map((id) => db.getServer(Number(id))!);
     for (const server of servers) await assertRolloutDiskSpace(server.ipv4, server.ssh_host_key || undefined);
     const primary = servers[0];
@@ -330,7 +331,7 @@ const insertAppRow: Step<DeployInput, InsertAppOut> = {
       );
     }
     const useDomain =
-      existing.domain || resolveAppDomain(req, db.getBaseDomains()[0], server.ingressIp).domain;
+      existing.domain || resolveAppDomain(req, db.getBaseDomains(), server.ingressIp).domain;
     const useInternalTls = useDomain.endsWith(".nip.io");
 
     const flatEnvVars = await resolveRuntimeEnv(existing);
@@ -356,7 +357,7 @@ const insertAppRow: Step<DeployInput, InsertAppOut> = {
     const server = prior["resolve_placement"] as ServerOut;
     const volume = prior["create_volume"] as VolumeOut;
 
-    const { domain: useDomain } = resolveAppDomain(req, db.getBaseDomains()[0], server.ingressIp);
+    const { domain: useDomain } = resolveAppDomain(req, db.getBaseDomains(), server.ingressIp);
     const useInternalTls = useDomain.endsWith(".nip.io");
 
     const environmentId = req.environment_id ?? null;

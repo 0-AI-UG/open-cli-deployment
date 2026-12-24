@@ -1,5 +1,6 @@
 import { storageUsage, type StorageMount } from "../../shared/storage-display.ts";
-import { get, post, resolveApp, type App } from "../api.ts";
+import { get, post, put, resolveApp, type App } from "../api.ts";
+import { parseCliArgs } from "../args.ts";
 import { followOp } from "../ops.ts";
 import { BOLD, DIM, GREEN, RESET, table } from "../format.ts";
 
@@ -81,6 +82,27 @@ async function followNamedOp(
   console.log(`${GREEN}${success}${RESET}`);
 }
 
+/** One line on whether DNS sends the app's hostname to the panel. */
+export function describeDns(app: Pick<App, "dns_instruction">): string {
+  const dns = app.dns_instruction;
+  if (!dns || dns.status === "not_applicable") return "-";
+  if (dns.status === "correct" || !dns.record) return dns.message;
+  return `${dns.status}: ${dns.record.name} A ${dns.record.value} (${dns.message})`;
+}
+
+async function appDomain(args: string[]): Promise<void> {
+  const { positionals: [name, domain] } = parseCliArgs(args, {}, { maxPositionals: 2 });
+  if (!name) throw new Error("Usage: ocd app domain <app> [name-or-hostname]");
+  let current = await resolveApp(name);
+  if (domain) {
+    const result = await put<{ op_id: number; domain: string }>(`/api/apps/${current.id}/domain`, { domain });
+    await followNamedOp(result.op_id, `${current.name} is now at https://${result.domain}`, "Domain change failed");
+    console.log(`${DIM}A domain in the app's manifest replaces this on the next deploy.${RESET}`);
+    current = await resolveApp(String(current.id));
+  }
+  table(["Field", "Value"], [["Domain", current.domain || "-"], ["DNS", describeDns(current)]]);
+}
+
 async function showApp(args: string[]): Promise<void> {
   const parsed = parseAppFlags(args);
   if (parsed.positional.length > 1) throw new Error(`Unexpected argument: ${parsed.positional[1]}`);
@@ -95,6 +117,7 @@ async function showApp(args: string[]): Promise<void> {
     ["Status", app.status],
     ["Immutable image", app.image_ref || "-"],
     ["Domain", app.domain || "-"],
+    ["DNS", describeDns(app)],
     ["Public", String(!!app.public)],
     ["Container port", String(app.container_port ?? "-")],
     ["Internal protocol", app.internal_protocol || "http"],
@@ -322,6 +345,7 @@ function usage(): void {
   console.log(`${BOLD}Usage:${RESET} ocd app <command> [args]
 
   show <app> [--storage]        Show app configuration and optional persistent and image storage
+  domain <app> [name]          Show or change the public address (name or full hostname)
   deployments <app>            List deployment history
   replicas <app>               List replicas and current resource use
   metrics <app> [--since=SEC]   Current metrics or sampled history
@@ -343,6 +367,7 @@ export async function app(args: string[]): Promise<void> {
   }
   switch (command) {
     case "show": return showApp(rest);
+    case "domain": return appDomain(rest);
     case "deployments":
     case "history": return deployments(rest);
     case "replicas": return replicas(rest);

@@ -33,7 +33,7 @@ export async function destroyApp(appId: number): Promise<{ ok: boolean; error?: 
     db.markAppDeletionRequested(app.id);
 
     if (app.public && app.domain && !app.domain.endsWith(".nip.io")) {
-      log("destroyApp", `DNS cleanup is manual: remove the A record for ${app.domain} when it is no longer needed`);
+      log("destroyApp", `${app.domain} may still have a DNS record of its own; a wildcard record needs no cleanup`);
     }
 
     let cleanupFailed = false;

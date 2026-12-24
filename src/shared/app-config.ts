@@ -7,7 +7,7 @@ import { parseRuntimeConfig, serializeRuntimeConfig, preflightRuntimeEnv, runtim
 import { describePlacement, parsePlacement, resolvePlacement, type Placement } from "./placement.ts";
 import { normalizePublicPorts, publicPortConflicts, type PublicPort } from "./public-ports.ts";
 import { validateDeployRequest } from "./validate.ts";
-import { splitDomain } from "./base-domains.ts";
+import { expandDomain, splitDomain } from "./base-domains.ts";
 
 export type AppConfigChange = {
   field: string;
@@ -108,20 +108,30 @@ export function assertPublicPortsAvailable(appName: string, ports: PublicPort[],
 }
 
 /** A public hostname must be under a base domain and belong to one app only.
- * nip.io names are OCD's own fallback for panels without a base domain. */
+ * An app may keep the hostname it has. nip.io names are OCD's own fallback for
+ * panels without a base domain. */
 export function assertDomainUsable(appName: string, domain: string | undefined): void {
-  const name = (domain ?? "").trim().toLowerCase();
-  if (!name || name.endsWith(".nip.io")) return;
   const bases = db.getBaseDomains();
+  const name = expandDomain(domain ?? "", bases);
+  if (!name || name.endsWith(".nip.io") || db.getAppByName(appName)?.domain === name) return;
   if (!splitDomain(name, bases)) {
     throw new Error(
       `${name} is not under a base domain (${bases.join(", ") || "none configured"}). ` +
-      "Add one in the panel under Settings → Infrastructure.",
+      "Add its base domain with `ocd domains add <domain>` or in Settings → Infrastructure",
     );
   }
   const other = db.getApps().find((app) => app.name !== appName && app.public && app.domain.toLowerCase() === name);
   if (other) throw new Error(`${name} is already used by app ${other.name}`);
   if (db.getPanel()?.domain === name) throw new Error(`${name} is the panel's own domain`);
+}
+
+/** An existing app's hostname: the declared one, else the one it has. An app
+ * that turns public without declaring one gets its default hostname. */
+function publicDomain(app: AppRow, declared: string | undefined): string {
+  const bases = db.getBaseDomains();
+  if (declared !== undefined) return expandDomain(declared, bases);
+  if (app.domain || app.public || !bases[0]) return app.domain;
+  return expandDomain(app.name, bases);
 }
 
 /** Gate a placement change for an existing app: a volume app may not change
@@ -171,7 +181,7 @@ export function mergeDeployRequestWithExistingApp(
   const merged: DeployRequest = {
     apply_mode: "manifest",
     app_name: supplied.app_name,
-    domain: publicApp ? supplied.domain ?? app.domain : "",
+    domain: publicApp ? publicDomain(app, supplied.domain) : "",
     image_ref: supplied.image_ref ?? "",
     container_port: supplied.container_port,
     env: supplied.env ?? {},
@@ -340,7 +350,7 @@ export function diffAppConfig(app: AppRow, req: DeployRequest): AppConfigChange[
   const spec = normalizedSpec(effective);
   assertPlacementChangeAllowed(app, effective.volume_size ?? 0, spec.placement);
   assertPublicPortsAvailable(app.name, spec.public_ports, spec.placement);
-  if (spec.domain !== app.domain) assertDomainUsable(app.name, spec.domain);
+  assertDomainUsable(app.name, spec.domain);
   const after = spec as Record<string, unknown>;
   const changes: AppConfigChange[] = [];
   for (const [field, value] of Object.entries(after)) {
@@ -408,7 +418,7 @@ export async function applyAppConfig(
     });
   }
   if (changed.has("container_port")) db.updateAppContainerPort(app.id, desired.container_port);
-  if (changed.has("domain") && req.domain !== undefined) db.updateAppDomain(app.id, req.domain);
+  if (changed.has("domain")) db.updateAppDomain(app.id, desired.domain);
   if (changed.has("public")) db.updateAppPublic(app.id, desired.public);
   if (changed.has("memory_mb")) db.updateAppMemory(app.id, desired.memory_mb);
   if (changed.has("cpu_limit")) db.updateAppCpu(app.id, desired.cpu_limit);

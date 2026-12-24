@@ -11,7 +11,7 @@ ocd bootstrap [--domain=HOSTNAME] [--app-domain=DOMAIN] [--image=REF] [--no-open
     [--server-type=TYPE] [--location=LOCATION] [--volume-size=GB]     # new at Hetzner
 ocd login <panel-url>
 ocd init [--image=REF] [--name=NAME] [--port=PORT] [--server=NAME]
-    [--image-repository=REF] [--force]
+    [--domain=NAME] [--image-repository=REF] [--force]
 ```
 
 `bootstrap` creates a panel on your own server (`--host`) or a new Hetzner server, and needs a running local
@@ -67,6 +67,7 @@ push webhook.
 ```text
 ocd apps
 ocd app show <app> [--storage]
+ocd app domain <app> [name-or-hostname]
 ocd app deployments <app>
 ocd app replicas <app>
 ocd app metrics <app> [--since=SEC]
@@ -96,6 +97,10 @@ ocd ops finalize <id> [--status=auto|done|failed]
 ```text
 ocd envs <list|show|create|copy|rename|set|generate|unset|deleted|restore|remove|purge>
 ocd envs generate <environment> <KEY> [--type=password|username]
+ocd domains [ls]
+ocd domains add <domain> [--default]
+ocd domains default <domain>
+ocd domains remove <domain>
 ocd servers
 ocd servers show <name|id> [--storage]
 ocd servers diagnose <name|id>
@@ -120,8 +125,9 @@ machine. It writes through a temporary file, verifies the received byte count,
 and refuses to replace an existing destination unless `--force` is supplied.
 Remote-to-local copies only are supported.
 
-DNS has no mutation command. The panel displays records for the operator to
-create at any DNS provider.
+`ocd domains` manages the base domains apps live under and shows each one's
+wildcard record. OCD never changes DNS itself; create the record once at any DNS
+provider.
 
 Buckets live at the S3 endpoint configured in Settings → Infrastructure. Bucket creation and deletion require browser approval;
 deletion refuses non-empty buckets and never recursively removes objects.

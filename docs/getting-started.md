@@ -61,8 +61,10 @@ ocd deploy
 ```
 
 `ocd init` places the app on your only server, or asks which one to use. The app
-gets `<name>.<base domain>`, unless the manifest sets `domain`. Create one wildcard
-record, such as `*.apps.example.com`, pointing at the panel, and every app under it works.
+gets `<name>.<base domain>`, unless the manifest sets `domain`: a full hostname, or a
+name such as `"shop"` under the default base domain. Create one wildcard record, such
+as `*.apps.example.com`, pointing at the panel, and every app under it works.
+`ocd domains` lists the base domains and adds more.
 
 ## 4. Build from a Dockerfile
 

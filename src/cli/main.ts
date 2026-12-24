@@ -22,6 +22,7 @@ import { storageReaders } from "./commands/storage-readers.ts";
 import { gc } from "./commands/gc.ts";
 import { manifest } from "./commands/manifest.ts";
 import { runners } from "./commands/runners.ts";
+import { domains } from "./commands/domains.ts";
 import { doctor } from "./commands/doctor.ts";
 import { registry, source } from "./commands/connections.ts";
 import { bootstrap } from "./commands/bootstrap.ts";
@@ -58,6 +59,7 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   runners,
   ci,
   doctor,
+  domains,
   registry,
   source,
   bootstrap,
@@ -96,6 +98,7 @@ ${BOLD}Commands:${RESET}
   runners                Manage OCD BuildKit workers and webhooks
   ci                     Manage dedicated GitHub Actions CI runners
   doctor [manifest]      Check deploy readiness and show exact next actions
+  domains                Manage base domains for app addresses
   registry               Connect scoped OCI push/pull credentials
   source                 Connect private Git checkout credentials
   resources              Inventory and estimated cost

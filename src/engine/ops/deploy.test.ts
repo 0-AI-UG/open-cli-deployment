@@ -473,40 +473,47 @@ describe("redeploy step: health_check", () => {
 
 describe("resolveAppDomain", () => {
   test("private apps get no domain regardless of settings", () => {
-    expect(resolveAppDomain({ app_name: "a", public: false }, "example.com", "1.2.3.4"))
+    expect(resolveAppDomain({ app_name: "a", public: false }, ["example.com"], "1.2.3.4"))
       .toEqual({ domain: "" });
     expect(resolveAppDomain(
       { app_name: "a", public: false },
-      undefined,
+      [],
       "1.2.3.4",
     )).toEqual({ domain: "" });
   });
 
   test("explicit domain is returned unchanged and remains operator-owned", () => {
-    expect(resolveAppDomain({ app_name: "a", domain: "a.example.com" }, "example.com", "1.2.3.4"))
+    expect(resolveAppDomain({ app_name: "a", domain: "a.example.com" }, ["example.com"], "1.2.3.4"))
       .toEqual({ domain: "a.example.com" });
-    expect(resolveAppDomain({ app_name: "a", domain: "a.example.com" }, undefined, "1.2.3.4"))
+    expect(resolveAppDomain({ app_name: "a", domain: "a.example.com" }, [], "1.2.3.4"))
       .toEqual({ domain: "a.example.com" });
   });
 
   test("explicit domain beats the auto-domain", () => {
     expect(resolveAppDomain(
       { app_name: "a", domain: "custom.other.org" },
-      "example.com",
+      ["example.com"],
       "1.2.3.4",
     )).toEqual({ domain: "custom.other.org" });
+  });
+
+  test("a name without a dot is under the default base domain", () => {
+    const bases = ["example.com", "example.net"];
+    expect(resolveAppDomain({ app_name: "a", domain: "Shop" }, bases, "1.2.3.4")).toEqual({ domain: "shop.example.com" });
+    expect(resolveAppDomain({ app_name: "a", domain: "shop.example.net" }, bases, "1.2.3.4")).toEqual({ domain: "shop.example.net" });
+    expect(() => resolveAppDomain({ app_name: "a", domain: "shop" }, [], "1.2.3.4")).toThrow("needs a base domain");
   });
 
   test("auto-domain uses the default base domain", () => {
     expect(resolveAppDomain(
       { app_name: "a" },
-      "example.com",
+      ["example.com"],
       "1.2.3.4",
     )).toEqual({ domain: "a.example.com" });
   });
 
   test("falls back to nip.io when no base domain is configured", () => {
-    expect(resolveAppDomain({ app_name: "a" }, undefined, "1.2.3.4"))
+    expect(resolveAppDomain({ app_name: "a" }, [], "1.2.3.4"))
       .toEqual({ domain: "a.1.2.3.4.nip.io" });
   });
 });

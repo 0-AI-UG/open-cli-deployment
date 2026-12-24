@@ -13,11 +13,7 @@ export type DnsInstruction = {
   message: string;
 };
 
-export type BaseDomain = {
-  domain: string;
-  apps: string[];
-  wildcard: DnsInstruction;
-};
+export type BaseDomain = import("../../shared/base-domains.ts").BaseDomainStatus;
 
 export type EnvironmentData = {
   id: number;
