@@ -10,7 +10,7 @@ import { getContainerLogs, sshExec } from "../../shared/remote/index.ts";
 import { deriveStackResourceState } from "../../engine/resource-state.ts";
 import { findLatestRelatedStackOperation, stackLockKeys } from "../lib/stack-operations.ts";
 import { validatePublicEndpoint } from "../../engine/dns-reconciler.ts";
-import { assertPlacementChangeAllowed, assertPlacementUsable, resolveRequestPlacement } from "../../shared/app-config.ts";
+import { assertPlacementChangeAllowed, assertDomainUsable, assertPlacementUsable, resolveRequestPlacement } from "../../shared/app-config.ts";
 import { enrichAppForResponse } from "./apps.ts";
 import { resolveOciImage } from "../../engine/oci-image.ts";
 import { validateBuildDeployRequest, validateDeployRequest } from "../../shared/validate.ts";
@@ -137,6 +137,7 @@ export async function handleDeployStack(request: Request): Promise<Response> {
         const existingApp = db.getAppByName(`${req.name}-${app.key}`);
         if (existingApp) assertPlacementChangeAllowed(existingApp, app.volume_size ?? 0, placement);
         else assertPlacementUsable(placement);
+        if (app.domain && app.domain !== existingApp?.domain) assertDomainUsable(`${req.name}-${app.key}`, app.domain);
       } catch (error) {
         return Response.json({ ok: false, error: `App "${app.key}": ${(error as Error).message}` }, { status: 400, headers: corsHeaders });
       }

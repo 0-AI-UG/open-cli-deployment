@@ -38,13 +38,13 @@ import {
  *  reuses the account persisted in acme.json and registers a fresh LE account
  *  on every process start's first issuance — burning LE's 10-accounts/IP/3h
  *  limit under restart loops. Operator-set `acme_email` wins; else derive a
- *  stable address from the configured default domain suffix; else none (nip.io-only
+ *  stable address from the default base domain; else none (nip.io-only
  *  fleets never issue). */
 export function acmeEmail(): string {
   const settings = db.getSettings();
   if (settings["acme_email"]) return settings["acme_email"];
-  if (settings["default_domain_suffix"]) return `admin@${settings["default_domain_suffix"]}`;
-  return "";
+  const [baseDomain] = db.getBaseDomains();
+  return baseDomain ? `admin@${baseDomain}` : "";
 }
 
 /**

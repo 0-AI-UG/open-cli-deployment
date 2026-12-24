@@ -80,10 +80,21 @@ describe("handleSaveSettings: plain db settings", () => {
     expect(r.status).toBe(400);
   });
 
-  test("saves the default domain suffix", async () => {
-    const r = await handleSaveSettings(req({ default_domain_suffix: "apps.example.org" }));
+  test("saves base domains in order, normalized and without duplicates", async () => {
+    const r = await handleSaveSettings(req({ base_domains: [" *.Apps.Example.org ", "example.com", "example.com"] }));
     expect(r.status).toBe(200);
-    expect(db.getSettings().default_domain_suffix).toBe("apps.example.org");
+    expect(db.getBaseDomains()).toEqual(["apps.example.org", "example.com"]);
+  });
+
+  test("keeps a base domain that an app still uses", async () => {
+    db.saveBaseDomains(["example.com", "example.net"]);
+    const app = db.insertApp({ name: "base-domain-user", domain: "docs.example.com", image_ref: `ghcr.io/ocd/test@sha256:${"0".repeat(64)}`, container_port: 80, env_vars: "{}", public: true });
+    const r = await handleSaveSettings(req({ base_domains: ["example.net"] }));
+    expect(r.status).toBe(400);
+    expect((await r.json() as { error: string }).error).toContain("base-domain-user");
+    expect(db.getBaseDomains()).toEqual(["example.com", "example.net"]);
+    db.deleteApp(app.id);
+    expect((await handleSaveSettings(req({ base_domains: ["example.net"] }))).status).toBe(200);
   });
 
   test("rejects the removed automatic-provisioning server defaults", async () => {
@@ -91,9 +102,10 @@ describe("handleSaveSettings: plain db settings", () => {
     expect(r.status).toBe(400);
   });
 
-  test("rejects invalid default domain suffixes", async () => {
-    const r = await handleSaveSettings(req({ default_domain_suffix: "https://bad.example/path" }));
-    expect(r.status).toBe(400);
+  test("rejects invalid base domains", async () => {
+    for (const base_domains of [["https://bad.example/path"], ["localhost"], ["10.0.0.1"], "example.com"]) {
+      expect((await handleSaveSettings(req({ base_domains }))).status).toBe(400);
+    }
   });
 
   test("rejects removed provider and DNS settings instead of persisting them", async () => {

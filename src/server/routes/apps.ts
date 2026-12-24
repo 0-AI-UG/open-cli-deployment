@@ -12,7 +12,7 @@ import { syncAppIngress } from "../../engine/scale/traefik-manager.ts";
 import { enqueue } from "../ipc/enqueue.ts";
 import { enqueueOp } from "./_ops.ts";
 import { enforceConfirmation } from "../lib/action-confirm.ts";
-import { applyAppConfig, assertPlacementUsable, assertPublicPortsAvailable, classifyConfigOnlyChanges, deployRequestFromApp, diffAppConfig, resolveRequestPlacement } from "../../shared/app-config.ts";
+import { applyAppConfig, assertDomainUsable, assertPlacementUsable, assertPublicPortsAvailable, classifyConfigOnlyChanges, deployRequestFromApp, diffAppConfig, resolveRequestPlacement } from "../../shared/app-config.ts";
 import type { DeployRequest, PlacementEntry, ReleaseRequest } from "../../shared/rpc.ts";
 import { parsePlacement } from "../../shared/placement.ts";
 import { findActiveOperationByResourceKey } from "../../shared/db/operations.ts";
@@ -129,6 +129,7 @@ function newAppPlacementError(req: DeployRequest): string | null {
     const placement = resolveRequestPlacement(req);
     assertPlacementUsable(placement);
     assertPublicPortsAvailable(req.app_name, req.public_ports ?? [], placement);
+    assertDomainUsable(req.app_name, req.domain);
     return null;
   } catch (error) {
     return (error as Error).message;

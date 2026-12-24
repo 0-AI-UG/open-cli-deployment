@@ -86,8 +86,8 @@ recreate external readers.
 
 ## DNS
 
-DNS stays operator-managed. Configure an optional default domain suffix, then
-create the A/AAAA records OCD displays at your DNS provider.
+DNS stays operator-managed. Add base domains in Settings → Infrastructure,
+then create one wildcard `A` record for each at your DNS provider.
 
 ## Dedicated build capacity
 

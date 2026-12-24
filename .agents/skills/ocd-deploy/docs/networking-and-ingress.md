@@ -63,16 +63,25 @@ as `API_URL`.
 
 With `public: true`, an app receives either:
 
-- its explicitly configured domain;
-- `<app>.<default_domain_suffix>` when a suffix is configured;
-- a `<app>.<panel-ip>.nip.io` fallback when no suffix is configured.
+- its explicitly configured domain, which must be under a base domain;
+- `<app>.<default base domain>` when base domains are configured;
+- a `<app>.<panel-ip>.nip.io` fallback when none are.
 
-OCD manages routing, but never creates, replaces, or deletes DNS records. For
-every public HTTP hostname, the panel displays an `A` record
-instruction with copyable type, name, and target plus its observed status:
-`pending`, `correct`, or `conflicting`. Private apps, raw-only endpoints, and
-`nip.io` fallbacks require no manual record. Public domains use Let's Encrypt
-HTTP-01 after the record resolves.
+An administrator lists the base domains in Settings → Infrastructure; the first
+is the default. Each needs one wildcard `A` record, such as
+`*.apps.example.com`, pointing at the panel. OCD then routes every app under it,
+so a new app needs no DNS change. An app may also use the base domain itself,
+which needs its own `A` record. A wildcard does not cover names below a name
+that has a record of its own.
+
+To move an app to another address, set `domain` in its manifest, or use
+**Change domain** on its panel page: a subdomain field plus a base domain. The
+containers keep running. A `domain` in the manifest wins on the next deploy.
+
+OCD never creates, replaces, or deletes DNS records. The panel shows the record
+that is missing and its observed status: `pending`, `correct`, or `conflicting`.
+Private apps, raw-only endpoints, and `nip.io` fallbacks need none. Public
+domains use a Let's Encrypt HTTP-01 certificate per hostname.
 
 Setting `public: false` removes public routing while retaining private access.
 OCD reports DNS as not applicable and leaves any existing external record

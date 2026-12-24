@@ -16,7 +16,7 @@ const DEFAULT_IMAGE = `ghcr.io/0-ai-ug/open-cli-deployment:${VERSION === "dev" ?
 type BootstrapConfig = {
   panel_image_ref: string;
   domain?: string;
-  default_domain_suffix?: string;
+  base_domains?: string[];
   server_type?: string;
   server_location?: string;
   volume_size?: number;
@@ -62,7 +62,7 @@ The API token is read from HETZNER_API_TOKEN, or prompted for.
 ${BOLD}Options:${RESET}
   --domain=HOSTNAME         Panel hostname (recommended); omit for a self-signed
                             nip.io address, which Chromium browsers cannot set up
-  --app-domain=SUFFIX       Default application domain suffix
+  --app-domain=DOMAIN       Base domain for apps, for example apps.example.com
   --image=REF               Bootstrap image tag or digest
   --no-open                 Do not open the setup page after deployment
 
@@ -222,7 +222,7 @@ Use a (sub)domain you control if you can.`);
       throw new Error("Cancelled; nothing was created");
     }
   }
-  const appDomain = await optionalSetting(stringFlag(flags, "app-domain"), "Default application domain (optional): ");
+  const appDomain = await optionalSetting(stringFlag(flags, "app-domain"), "Base domain for apps, for example apps.example.com (optional): ");
   if (!hostIp && !process.env.HETZNER_API_TOKEN) {
     const token = process.stdin.isTTY ? await promptHidden("Hetzner API token (read & write): ") : "";
     if (!token) throw new Error("HETZNER_API_TOKEN is required");
@@ -239,7 +239,7 @@ Use a (sub)domain you control if you can.`);
     const config: BootstrapConfig = {
       panel_image_ref: imageRef,
       ...(domain ? { domain } : {}),
-      ...(appDomain ? { default_domain_suffix: appDomain } : {}),
+      ...(appDomain ? { base_domains: [appDomain] } : {}),
       ...(host ? { host } : { server_type: serverType, server_location: location, volume_size: volumeSize }),
     };
     const expectedUrl = domain ? `https://${domain}` : "";

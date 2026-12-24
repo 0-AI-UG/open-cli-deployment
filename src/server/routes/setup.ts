@@ -2,6 +2,7 @@ import { corsHeaders } from "../lib/cors.ts";
 import { createTempToken } from "../lib/auth.ts";
 import { handleError } from "../lib/utils.ts";
 import * as db from "../../shared/db.ts";
+import { parseBaseDomains } from "../../shared/base-domains.ts";
 
 export function isSetupComplete(): boolean {
   return db.getUserCount() > 0;
@@ -30,8 +31,7 @@ export async function handleSetupComplete(request: Request): Promise<Response> {
       );
     }
 
-    const body = await request.json() as Record<string, string>;
-    const { username, password, default_domain_suffix } = body;
+    const { username, password, base_domain } = await request.json() as Record<string, string>;
 
     if (!username || !password) {
       return Response.json(
@@ -40,12 +40,11 @@ export async function handleSetupComplete(request: Request): Promise<Response> {
       );
     }
 
-    const suffix = (default_domain_suffix || "").trim().toLowerCase().replace(/^\.+|\.+$/g, "");
-    if (suffix && !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(suffix)) {
-      return Response.json(
-        { error: "default_domain_suffix must be a valid DNS suffix such as apps.example.com" },
-        { status: 400, headers: corsHeaders },
-      );
+    let baseDomains: string[] = [];
+    try {
+      if (base_domain?.trim()) baseDomains = parseBaseDomains([base_domain]);
+    } catch (error) {
+      return Response.json({ error: (error as Error).message }, { status: 400, headers: corsHeaders });
     }
 
     // Create the first user
@@ -53,8 +52,8 @@ export async function handleSetupComplete(request: Request): Promise<Response> {
     const passwordHash = await Bun.password.hash(password, "bcrypt");
     db.insertUser({ id: userId, username, password_hash: passwordHash });
 
-    // A blank field keeps the suffix given to `ocd bootstrap --app-domain`.
-    if (suffix) db.saveSetting("default_domain_suffix", suffix);
+    // A blank field keeps the domain given to `ocd bootstrap --app-domain`.
+    if (baseDomains.length > 0) db.saveBaseDomains(baseDomains);
 
     // Return temp token for mandatory 2FA setup
     const createdUser = db.getUserById(userId)!;

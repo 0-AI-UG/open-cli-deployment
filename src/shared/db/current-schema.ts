@@ -75,8 +75,8 @@ const CURRENT_SCHEMA_STATEMENTS = [
 
 const DEFAULT_SETTINGS = [
   {
-    "key": "default_domain_suffix",
-    "value": ""
+    "key": "base_domains",
+    "value": "[]"
   },
   {
     "key": "require_2fa",

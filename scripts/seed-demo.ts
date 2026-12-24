@@ -27,7 +27,7 @@ db.insertUser({
   username: "demo",
   password_hash: await Bun.password.hash("12345678", "bcrypt"),
 });
-db.saveSetting("default_domain_suffix", "demo.local");
+db.saveBaseDomains(["demo.example.com", "apps.example.org"]);
 
 // ── Servers ──
 const servers = [
@@ -87,7 +87,7 @@ let hostPort = 20000;
 function createApp(app: DemoApp, stackId: number | null, environmentId: number | null) {
   const row = db.insertApp({
     name: app.name,
-    domain: app.public === false ? "" : `${app.name}.demo.local`,
+    domain: app.public === false ? "" : `${app.name}.demo.example.com`,
     image_ref: `${app.image}@${digest(app.name)}`,
     container_port: app.port,
     env_vars: "{}",

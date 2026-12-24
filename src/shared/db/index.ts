@@ -194,7 +194,7 @@ export {
   getWebAuthnCredentialCount,
   incrementTokenVersion,
 } from "./users.ts";
-export { getSettings, saveSetting } from "./settings.ts";
+export { getSettings, saveSetting, getBaseDomains, saveBaseDomains } from "./settings.ts";
 export type { PanelRow, PanelDeploymentRow } from "./panel.ts";
 export {
   getPanel,

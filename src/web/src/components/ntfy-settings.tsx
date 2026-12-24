@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { get, put, post } from "../api/client.ts";
 import { Card, CardHeader, Badge, Btn, Field, InlineNotice, SkeletonRows, StatusBadge, showToast } from "./ui.tsx";
+import { DomainPicker } from "./domain-picker.tsx";
 import { NeoSelect } from "./neo-select.tsx";
 import { Bell, BellRing, Check, Copy, ExternalLink, RefreshCw, Send, Server } from "lucide-react";
 import type { NtfyPreferences, NtfySettings } from "../../../shared/ntfy-schema.ts";
@@ -32,6 +33,7 @@ export function NtfyServiceSettings() {
   const [form, setForm] = useState(defaultSettings);
   const [state, setState] = useState<ServiceState | null>(null);
   const [create, setCreate] = useState({ name: "ntfy", domain: "", server_id: 0 });
+  const [baseDomains, setBaseDomains] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function load(initial = false) {
@@ -41,6 +43,12 @@ export function NtfyServiceSettings() {
     else setForm(f => ({ ...f, app_id: s.app?.id ?? f.app_id }));
     setCreate(c => ({ ...c, server_id: c.server_id || s.servers[0]?.id || 0 }));
   }
+  useEffect(() => {
+    get("/api/settings").then(({ base_domains }: { base_domains: string[] }) => {
+      setBaseDomains(base_domains);
+      if (base_domains[0]) setCreate(c => ({ ...c, domain: `ntfy.${base_domains[0]}` }));
+    }).catch(e => setError(e.message));
+  }, []);
   useEffect(() => { load(true).catch(e => setError(e.message)); const timer = window.setInterval(() => { load().catch(() => {}); }, 10000); return () => window.clearInterval(timer); }, []);
   async function apply(creating = false) {
     setBusy(true); setError("");
@@ -64,7 +72,7 @@ export function NtfyServiceSettings() {
       <div className="px-4 pt-4"><h3 className="text-sm font-semibold text-fg">Create notification app</h3><p className="mt-0.5 text-xs text-muted">Deploy a private ntfy server for OCD alerts.</p></div>
       <div className="px-4">
         <Field divider label="App name"><input value={create.name} onChange={e => setCreate({ ...create, name: e.target.value })} /></Field>
-        <Field divider label="HTTPS domain"><input className="font-mono" value={create.domain} placeholder="notify.example.com" onChange={e => setCreate({ ...create, domain: e.target.value })} /></Field>
+        <Field divider label="HTTPS domain">{baseDomains.length > 0 ? <DomainPicker value={create.domain} baseDomains={baseDomains} onChange={domain => setCreate(c => ({ ...c, domain }))} /> : <span className="text-sm text-muted">Add a base domain in Settings → Infrastructure first</span>}</Field>
         <Field divider label="Server"><NeoSelect value={String(create.server_id || "")} options={state.servers.map(s => ({ value: String(s.id), label: s.name }))} onChange={v => setCreate({ ...create, server_id: Number(v) })} placeholder="Select a server" /></Field>
       </div>
       <div className="flex justify-end gap-2 border-t bg-subtle/40 px-4 py-3"><Btn variant="primary" loading={busy} disabled={!create.name.trim() || !create.domain || !create.server_id} onClick={() => apply(true)}>Create app</Btn></div>

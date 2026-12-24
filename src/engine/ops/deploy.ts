@@ -6,7 +6,7 @@ import dbInstance, * as db from "../../shared/db.ts";
 import { isNotFoundError } from "../../shared/errors.ts";
 import {
   assertPlacementUsable,
-  assertPublicPortsAvailable,
+  assertDomainUsable, assertPublicPortsAvailable,
   resolveDeployRequestEnvironmentIds,
   resolveRequestPlacement,
 } from "../../shared/app-config.ts";
@@ -115,24 +115,16 @@ async function deploymentMasker(input: DeployInput, userId: string, additionalSe
 
 /** Resolve where the app is reachable from outside. Private apps get no
  *  domain at all — no DNS record, no public route, internal ingress only.
- *  Public apps without an explicit domain get `<app>.<default suffix>` when
- *  configured; otherwise nip.io remains the zero-configuration fallback.
- *  In either case OCD only reports DNS instructions and never changes DNS. */
+ *  Public apps without an explicit domain get `<app>.<default base domain>`;
+ *  without base domains, nip.io remains the zero-configuration fallback. */
 export function resolveAppDomain(
   req: { app_name: string; domain?: string; public?: boolean },
-  settings: { default_domain_suffix?: string },
+  baseDomain: string | undefined,
   ingressIp: string,
 ): { domain: string } {
   if (req.public === false) return { domain: "" };
   if (req.domain) return { domain: req.domain };
-  const suffix = (settings.default_domain_suffix || "").replace(/^\.+|\.+$/g, "").toLowerCase();
-  if (suffix) return { domain: `${req.app_name}.${suffix}` };
-  return { domain: `${req.app_name}.${ingressIp}.nip.io` };
-}
-
-function domainSettings(_server: ServerOut): { default_domain_suffix?: string } {
-  const settings = db.getSettings();
-  return { default_domain_suffix: settings.default_domain_suffix };
+  return { domain: `${req.app_name}.${baseDomain ?? `${ingressIp}.nip.io`}` };
 }
 
 // --- Steps ----------------------------------------------------------------
@@ -156,6 +148,7 @@ const resolvePlacementStep: Step<DeployInput, ServerOut> = {
     const placement = resolveRequestPlacement(req);
     assertPlacementUsable(placement);
     assertPublicPortsAvailable(req.app_name, req.public_ports ?? [], placement);
+    assertDomainUsable(req.app_name, resolveAppDomain(req, db.getBaseDomains()[0], "").domain);
     const servers = Object.keys(placement).map((id) => db.getServer(Number(id))!);
     for (const server of servers) await assertRolloutDiskSpace(server.ipv4, server.ssh_host_key || undefined);
     const primary = servers[0];
@@ -337,7 +330,7 @@ const insertAppRow: Step<DeployInput, InsertAppOut> = {
       );
     }
     const useDomain =
-      existing.domain || resolveAppDomain(req, domainSettings(server), server.ingressIp).domain;
+      existing.domain || resolveAppDomain(req, db.getBaseDomains()[0], server.ingressIp).domain;
     const useInternalTls = useDomain.endsWith(".nip.io");
 
     const flatEnvVars = await resolveRuntimeEnv(existing);
@@ -363,7 +356,7 @@ const insertAppRow: Step<DeployInput, InsertAppOut> = {
     const server = prior["resolve_placement"] as ServerOut;
     const volume = prior["create_volume"] as VolumeOut;
 
-    const { domain: useDomain } = resolveAppDomain(req, domainSettings(server), server.ingressIp);
+    const { domain: useDomain } = resolveAppDomain(req, db.getBaseDomains()[0], server.ingressIp);
     const useInternalTls = useDomain.endsWith(".nip.io");
 
     const environmentId = req.environment_id ?? null;

@@ -7,6 +7,7 @@ import { parseRuntimeConfig, serializeRuntimeConfig, preflightRuntimeEnv, runtim
 import { describePlacement, parsePlacement, resolvePlacement, type Placement } from "./placement.ts";
 import { normalizePublicPorts, publicPortConflicts, type PublicPort } from "./public-ports.ts";
 import { validateDeployRequest } from "./validate.ts";
+import { splitDomain } from "./base-domains.ts";
 
 export type AppConfigChange = {
   field: string;
@@ -104,6 +105,23 @@ export function assertPublicPortsAvailable(appName: string, ports: PublicPort[],
     (id) => db.getServer(Number(id))?.name ?? `#${id}`,
   );
   if (conflicts.length > 0) throw new Error(`Public port conflict: ${conflicts.join("; ")}`);
+}
+
+/** A public hostname must be under a base domain and belong to one app only.
+ * nip.io names are OCD's own fallback for panels without a base domain. */
+export function assertDomainUsable(appName: string, domain: string | undefined): void {
+  const name = (domain ?? "").trim().toLowerCase();
+  if (!name || name.endsWith(".nip.io")) return;
+  const bases = db.getBaseDomains();
+  if (!splitDomain(name, bases)) {
+    throw new Error(
+      `${name} is not under a base domain (${bases.join(", ") || "none configured"}). ` +
+      "Add one in the panel under Settings → Infrastructure.",
+    );
+  }
+  const other = db.getApps().find((app) => app.name !== appName && app.public && app.domain.toLowerCase() === name);
+  if (other) throw new Error(`${name} is already used by app ${other.name}`);
+  if (db.getPanel()?.domain === name) throw new Error(`${name} is the panel's own domain`);
 }
 
 /** Gate a placement change for an existing app: a volume app may not change
@@ -322,6 +340,7 @@ export function diffAppConfig(app: AppRow, req: DeployRequest): AppConfigChange[
   const spec = normalizedSpec(effective);
   assertPlacementChangeAllowed(app, effective.volume_size ?? 0, spec.placement);
   assertPublicPortsAvailable(app.name, spec.public_ports, spec.placement);
+  if (spec.domain !== app.domain) assertDomainUsable(app.name, spec.domain);
   const after = spec as Record<string, unknown>;
   const changes: AppConfigChange[] = [];
   for (const [field, value] of Object.entries(after)) {

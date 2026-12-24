@@ -15,7 +15,7 @@ mock.module("node:dns/promises", () => ({
 }));
 
 import * as db from "../shared/db.ts";
-const { reconcileAppDns, reconcilePanelDns } = await import("./dns-reconciler.ts");
+const { observeBaseDomain, reconcileAppDns, reconcilePanelDns } = await import("./dns-reconciler.ts");
 const observerSource = readFileSync(new URL("./dns-reconciler.ts", import.meta.url), "utf8");
 
 function makeApp(domain: string, isPublic = true) {
@@ -70,6 +70,22 @@ describe("provider-neutral DNS instructions", () => {
       ready: false,
     });
     expectNoProviderMutation();
+  });
+
+  test("asks for the base domain's wildcard when it is missing", async () => {
+    db.saveBaseDomains(["example.com"]);
+    try {
+      const result = await reconcileAppDns(makeApp("wild.example.com").id);
+      expect(result).toMatchObject({ status: "pending", record: { type: "A", name: "*.example.com", value: "203.0.113.10" } });
+      const apex = await reconcileAppDns(makeApp("example.com").id);
+      expect(apex.record?.name).toBe("example.com");
+      answers = ["203.0.113.10"];
+      expect(await observeBaseDomain("example.com")).toMatchObject({ status: "correct", ready: true });
+      answers = ["198.51.100.8"];
+      expect((await observeBaseDomain("example.com")).status).toBe("conflicting");
+    } finally {
+      db.saveBaseDomains([]);
+    }
   });
 
   test("reports correct only when the observed RRSet is the exact target", async () => {

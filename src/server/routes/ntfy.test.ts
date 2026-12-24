@@ -50,6 +50,7 @@ test("app alerts stop once the app is gone", async () => {
 });
 
 test("setup queues app creation and rejects obsolete infrastructure settings", async () => {
+  db.saveBaseDomains(["example.com"]);
   const owner = await actor("owner");
   const server = db.insertServer({ name: "host", provider_id: "host", ipv4: "192.0.2.1", ipv6: "", type: "test", location: "test", status: "ready" });
   expect((await handleNtfySettings(req(owner, "PUT", { enabled: true, domain: "notify.example.com", alerts: true, apps: true }))).status).toBe(400);

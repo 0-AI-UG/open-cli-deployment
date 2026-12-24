@@ -11,7 +11,7 @@ export function SetupPage() {
     username: "",
     password: "",
     confirmPassword: "",
-    default_domain_suffix: "",
+    base_domain: "",
   });
 
   const set = (key: string) => (event: React.ChangeEvent<HTMLInputElement>) =>
@@ -40,7 +40,7 @@ export function SetupPage() {
       title="Initial setup"
       description="Create the first account for this panel."
       width="md"
-      aside={<DashboardPreview domainSuffix={form.default_domain_suffix} />}
+      aside={<DashboardPreview domainSuffix={form.base_domain} />}
     >
       <Card className="p-6">
         <div className="space-y-4">
@@ -59,13 +59,13 @@ export function SetupPage() {
           <div className="border-t pt-4">
             <label className="block space-y-1.5">
               <span className="flex items-baseline justify-between gap-2">
-                <span className={fieldLabel}>Default domain suffix</span>
+                <span className={fieldLabel}>Base domain for apps</span>
                 <span className="text-xs text-muted">Optional</span>
               </span>
-              <input type="text" value={form.default_domain_suffix} onChange={set("default_domain_suffix")} placeholder="apps.example.com" className="font-mono" />
+              <input type="text" value={form.base_domain} onChange={set("base_domain")} placeholder="apps.example.com" className="font-mono" />
             </label>
             <p className="mt-1.5 text-xs text-muted">
-              OCD only shows the DNS records you should create; it never changes DNS.
+              Create one wildcard A record for it, such as *.apps.example.com, pointing at this panel. OCD routes every app under it. You can add more later.
             </p>
           </div>
           <Btn onClick={handleSubmit} variant="primary" size="md" loading={loading} className="w-full">

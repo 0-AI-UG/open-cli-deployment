@@ -222,5 +222,5 @@ export type ParsedManifest = {
 };
 
 export type Settings = {
-  default_domain_suffix: string;
+  base_domains: string[];
 };

@@ -91,7 +91,7 @@ OCD without GitHub Actions minutes.
 ## Command map
 
 ```text
-ocd bootstrap [--domain=HOSTNAME] [--app-domain=SUFFIX]
+ocd bootstrap [--domain=HOSTNAME] [--app-domain=DOMAIN]
     [--server-type=TYPE] [--location=LOCATION]
 ocd init [--image=REF] [--port=PORT] [--server=NAME]
 ocd deploy [manifest] [--commit=sha] [--app=EXISTING_APP]

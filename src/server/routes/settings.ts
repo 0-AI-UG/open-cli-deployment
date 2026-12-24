@@ -2,6 +2,7 @@ import { corsHeaders } from "../lib/cors.ts";
 import { requireAuthenticated } from "../lib/permissions.ts";
 import { handleError } from "../lib/utils.ts";
 import * as db from "../../shared/db.ts";
+import { parseBaseDomains, splitDomain } from "../../shared/base-domains.ts";
 import { getHetznerToken, HETZNER_API_TOKEN, secretStore, maskToken } from "../../shared/secret-store.ts";
 import { hetzner } from "../../engine/hetzner/index.ts";
 import {
@@ -43,7 +44,7 @@ export async function handleGetSettings(request: Request): Promise<Response> {
         s3_access_key: maskToken(s3AccessKey ?? ""),
         s3_secret_key: maskToken(s3SecretKey ?? ""),
         s3_configured: !!await getS3Credentials(),
-        default_domain_suffix: s.default_domain_suffix ?? "",
+        base_domains: db.getBaseDomains(),
         oci_artifact_ref: s.oci_artifact_ref ?? "",
         oci_registry_username: s.oci_registry_username ?? "",
         oci_registry_password: maskToken(registryPassword ?? ""),
@@ -75,6 +76,11 @@ export async function handleSaveSettings(request: Request): Promise<Response> {
         db.saveSetting(key, rawValue ? "1" : "0");
         continue;
       }
+      if (key === "base_domains") {
+        const error = saveBaseDomains(rawValue);
+        if (error) return Response.json({ error }, { status: 400, headers: corsHeaders });
+        continue;
+      }
       const value = String(rawValue ?? "");
       if (key === "oci_artifact_ref" && value &&
           !/^[a-z0-9.-]+(?::[0-9]+)?\/[a-z0-9._/-]+(?::[A-Za-z0-9._-]+)?$/i.test(value)) {
@@ -104,15 +110,6 @@ export async function handleSaveSettings(request: Request): Promise<Response> {
         } else {
           await secretStore.delete(HETZNER_API_TOKEN);
         }
-      } else if (key === "default_domain_suffix") {
-        const suffix = value.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
-        if (suffix && !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(suffix)) {
-          return Response.json(
-            { error: "default_domain_suffix must be a valid DNS suffix such as apps.example.com" },
-            { status: 400, headers: corsHeaders },
-          );
-        }
-        db.saveSetting(key, suffix);
       } else if (key === "oci_registry_password" || key === "github_build_token") {
         if (value.includes("...") || value === "****") continue;
         if (value) await secretStore.set(key, value);
@@ -131,6 +128,23 @@ export async function handleSaveSettings(request: Request): Promise<Response> {
   } catch (error) {
     return handleError(error);
   }
+}
+
+/** Save the base domains. One that an app still uses cannot be removed.
+ *  Returns an error message, or null on success. */
+function saveBaseDomains(input: unknown): string | null {
+  const current = db.getBaseDomains();
+  let next: string[];
+  try {
+    next = parseBaseDomains(input);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  const orphan = db.getApps().find((app) =>
+    app.public && app.domain && splitDomain(app.domain, current) && !splitDomain(app.domain, next));
+  if (orphan) return `${splitDomain(orphan.domain, current)!.base} is still used by app ${orphan.name} (${orphan.domain})`;
+  db.saveBaseDomains(next);
+  return null;
 }
 
 /** Save the S3 connection, verifying a changed one by listing buckets. Clearing

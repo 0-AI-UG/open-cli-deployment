@@ -95,6 +95,7 @@ import { VERSION } from "../shared/version.ts";
 import { handleGcExecute, handleGcInventory } from "./routes/gc.ts";
 import { handleGetAppStorage } from "./routes/app-storage.ts";
 import { handleAppIpBlocks } from "./routes/app-ip-blocks.ts";
+import { handleGetBaseDomains, handleSetAppDomain } from "./routes/domains.ts";
 import {
   handleGetBuildWorkers,
   handleInstallBuildWorker,
@@ -298,6 +299,8 @@ export const apiRoutes = {
   "/api/apps/:appId/deploy-log": { GET: (req: Request) => handleGetDeployLog(req, appIdFrom(req)) },
   "/api/apps/:appId/deployments": { GET: (req: Request) => handleGetDeployments(req, appIdFrom(req)) },
   "/api/apps/:appId/storage": { GET: (req: Request) => handleGetAppStorage(req, appIdFrom(req)) },
+  "/api/apps/:appId/domain": { PUT: (req: Request) => handleSetAppDomain(req, appIdFrom(req)) },
+  "/api/base-domains": { GET: handleGetBaseDomains },
   "/api/apps/:appId/ip-blocks": {
     GET: (req: Request) => handleAppIpBlocks(req, appIdFrom(req)),
     POST: (req: Request) => handleAppIpBlocks(req, appIdFrom(req)),

@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { get, put } from "../../api/client.ts";
 import { Card, CardHeader, Btn, Badge, Field, DataRow, SkeletonCard, showToast } from "../../components/ui.tsx";
-import { Database, Globe, Save } from "lucide-react";
+import { Database, Save } from "lucide-react";
 import { HetznerIcon } from "../../components/brand-icons";
+import { BaseDomainsCard } from "./base-domains-card.tsx";
 
 const FORM_FOOTER = "flex flex-wrap justify-end gap-2 border-t bg-subtle/40 px-4 py-3";
 
@@ -12,11 +13,9 @@ export function InfrastructureSettings() {
   const [status, setStatus] = useState({ hetzner: false, s3: false });
   const [form, setForm] = useState({
     hetzner_api_token: "", s3_endpoint: "", s3_region: "", s3_access_key: "", s3_secret_key: "",
-    default_domain_suffix: "",
   });
   const [storageEditing, setStorageEditing] = useState(false);
   const [hetznerEditing, setHetznerEditing] = useState(false);
-  const [domainEditing, setDomainEditing] = useState(false);
 
   const apply = (s: any) => {
     setStatus({ hetzner: s.hetzner_configured === true, s3: s.s3_configured === true });
@@ -26,7 +25,6 @@ export function InfrastructureSettings() {
       s3_region: s.s3_region ?? "",
       s3_access_key: s.s3_access_key ?? "",
       s3_secret_key: s.s3_secret_key ?? "",
-      default_domain_suffix: s.default_domain_suffix ?? "",
     });
   };
 
@@ -113,26 +111,7 @@ export function InfrastructureSettings() {
         </div>}
       </Card>
 
-      <Card className="overflow-hidden">
-        <CardHeader
-          icon={<Globe size={15} />}
-          title="App domain"
-          description={form.default_domain_suffix || "No default app domain"}
-          actions={<Btn size="xs" onClick={() => setDomainEditing((open) => !open)}>{domainEditing ? "Close" : "Edit"}</Btn>}
-        />
-        {!domainEditing && <DataRow label="App domain" mono>{form.default_domain_suffix || <span className="font-sans text-sm text-muted">Not set</span>}</DataRow>}
-        {domainEditing && <div className="animate-slide-up">
-          <div className="px-4">
-            <Field divider label="App domain" align="start" hint="Used as the default domain suffix. OCD shows the DNS records to create but never changes DNS.">
-              <input type="text" className="font-mono" value={form.default_domain_suffix} onChange={setF("default_domain_suffix")} placeholder="apps.example.com" />
-            </Field>
-          </div>
-          <div className={FORM_FOOTER}>
-            <Btn onClick={() => setDomainEditing(false)}>Cancel</Btn>
-            <Btn variant="primary" loading={saving} onClick={() => save({ default_domain_suffix: form.default_domain_suffix }, () => setDomainEditing(false), "App domain saved")}><Save size={14} /> Save</Btn>
-          </div>
-        </div>}
-      </Card>
+      <BaseDomainsCard />
     </>
   );
 }

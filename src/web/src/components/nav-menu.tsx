@@ -84,7 +84,7 @@ const MENUS: Menu[] = [
     width: 760,
     columns: [
       { links: [
-        { label: "Infrastructure", description: "Object storage, app domain and Hetzner", href: "#/settings", icon: Server },
+        { label: "Infrastructure", description: "Object storage, base domains and Hetzner", href: "#/settings", icon: Server },
         { label: "Build", description: "Git connections, registries and workers", href: "#/settings?section=build", icon: Boxes },
       ] },
       { links: [

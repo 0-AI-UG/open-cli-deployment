@@ -1,6 +1,7 @@
 import { isNtfyApp, validateNtfyApp } from "../../engine/ntfy/service.ts";
 import { findActiveOperationByResourceKey } from "../../shared/db/operations.ts";
 import * as db from "../../shared/db.ts";
+import { assertDomainUsable } from "../../shared/app-config.ts";
 import { requireAuthenticated } from "../lib/permissions.ts";
 import { corsHeaders } from "../lib/cors.ts";
 import { handleError } from "../lib/utils.ts";
@@ -97,7 +98,8 @@ export async function handleCreateNtfyApp(request: Request): Promise<Response> {
     const input = parsed.data;
     const server = db.getServer(input.server_id);
     if (!server || server.status !== "ready" || db.getBuildWorkerByServerId(server.id) || db.getCiRunnerByServerId(server.id)) return json({ error: "Select a ready application server" }, 400);
-    if (db.getAppByName(input.name) || db.getApps().some(a => a.domain === input.domain) || db.getPanel()?.domain === input.domain) return json({ error: "App name or domain is already in use" }, 409);
+    if (db.getAppByName(input.name)) return json({ error: "App name is already in use" }, 409);
+    try { assertDomainUsable(input.name, input.domain); } catch (error) { return json({ error: (error as Error).message }, 400); }
     const operation = db.default.transaction(() => {
       db.saveSetting("ntfy_settings", JSON.stringify(NtfySettingsSchema.parse({ enabled: true, app_id: null, alerts: true, apps: true })));
       const op = enqueue({ kind: "configure_ntfy", resourceKeys: ["service:ntfy"], input: { create: input }, trigger: "ui", triggeredBy: actor.userId });

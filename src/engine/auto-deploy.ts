@@ -30,7 +30,7 @@ export type AutoDeployConfig = {
   domain?: string;
   server_type?: string;
   server_location?: string;
-  default_domain_suffix?: string;
+  base_domains?: string[];
   app_name?: string;
   volume_size?: number;
 };
@@ -120,9 +120,7 @@ export async function runAutoDeploy(
 
   if (config.hetzner_api_token) await secretStore.set(HETZNER_API_TOKEN, config.hetzner_api_token);
   if (config.host) installLocalKeyPair(config.host.ssh_private_key, config.host.ssh_public_key);
-  if (config.default_domain_suffix) {
-    db.saveSetting("default_domain_suffix", config.default_domain_suffix);
-  }
+  if (config.base_domains) db.saveBaseDomains(config.base_domains);
 
   const result = await bootstrapPanel(
     {

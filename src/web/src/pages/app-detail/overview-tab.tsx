@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { AppDomainForm } from "../../components/app-domain-form.tsx";
 import { StorageMounts } from "../../components/storage-mounts.tsx";
 import type { StorageMount } from "../../../../shared/storage-display.ts";
 import { get } from "../../api/client.ts";
@@ -25,6 +27,7 @@ export type AppStorageData = {
 };
 
 export function OverviewTab({ app, appId, storage, replicas, metricsHistory, setReplicas }: OverviewTabProps) {
+  const [domainEditing, setDomainEditing] = useState(false);
   const internalUrl = app.internal_protocol === "tcp"
     ? `tcp://${app.name}.ocd.internal:${app.container_port}`
     : `http://${app.name}.ocd.internal`;
@@ -83,7 +86,12 @@ export function OverviewTab({ app, appId, storage, replicas, metricsHistory, set
         </Card>
 
         <Card className="min-w-0 overflow-hidden">
-          <CardHeader title="Connection" icon={<Globe size={15} />} />
+          <CardHeader
+            title="Connection"
+            icon={<Globe size={15} />}
+            actions={app.domain && app.public ? <Btn size="xs" onClick={() => setDomainEditing((open) => !open)}>{domainEditing ? "Close" : "Change domain"}</Btn> : undefined}
+          />
+          {domainEditing && <AppDomainForm appId={appId} domain={app.domain} onClose={() => setDomainEditing(false)} />}
           <div>
             {app.domain && app.public ? (
               <DataRow label="Public URL" className="relative transition-colors hover:bg-subtle/50">

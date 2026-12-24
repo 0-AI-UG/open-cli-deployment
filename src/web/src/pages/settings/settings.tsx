@@ -19,7 +19,7 @@ export function SettingsPage() {
   const [section, setSection] = useHashParam("section", SECTIONS.map((item) => item.key), "infrastructure");
   return (
     <PageShell>
-      <PageHeader title="Settings" description="Storage, app domain, Hetzner, build connections, panel, and user access." />
+      <PageHeader title="Settings" description="Storage, base domains, Hetzner, build connections, panel, and user access." />
       <TabBar tabs={SECTIONS} active={section} onChange={setSection} />
       {section === "infrastructure" && <InfrastructureSettings />}
       {section === "build" && <BuildSettings />}

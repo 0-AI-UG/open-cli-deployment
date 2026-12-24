@@ -6,7 +6,7 @@ and alias supported by that command.
 ## Setup
 
 ```text
-ocd bootstrap [--domain=HOSTNAME] [--app-domain=SUFFIX] [--image=REF] [--no-open]
+ocd bootstrap [--domain=HOSTNAME] [--app-domain=DOMAIN] [--image=REF] [--no-open]
     --host=IP [--user=USER] [--routing-address=IP]                    # your server
     [--server-type=TYPE] [--location=LOCATION] [--volume-size=GB]     # new at Hetzner
 ocd login <panel-url>

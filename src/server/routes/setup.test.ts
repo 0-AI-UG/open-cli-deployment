@@ -40,9 +40,9 @@ describe("provider-neutral initial setup", () => {
   });
 
   test("a blank suffix keeps the one configured during bootstrap", async () => {
-    db.saveSetting("default_domain_suffix", "apps.example.com");
-    await handleSetupComplete(jsonReq({ username: "owner", password: "correct-horse", default_domain_suffix: "" }));
-    expect(db.getSettings().default_domain_suffix).toBe("apps.example.com");
+    db.saveBaseDomains(["apps.example.com"]);
+    await handleSetupComplete(jsonReq({ username: "owner", password: "correct-horse", base_domain: "" }));
+    expect(db.getBaseDomains()).toEqual(["apps.example.com"]);
   });
 
   test("reports authentication ready only after the first user registers a passkey", async () => {
@@ -68,10 +68,10 @@ describe("provider-neutral initial setup", () => {
     const response = await handleSetupComplete(jsonReq({
       username: "owner",
       password: "correct-horse",
-      default_domain_suffix: "Apps.Example.org.",
+      base_domain: "Apps.Example.org.",
     }));
     expect(response.status).toBe(201);
-    expect(db.getSettings().default_domain_suffix).toBe("apps.example.org");
+    expect(db.getBaseDomains()).toEqual(["apps.example.org"]);
   });
 
   test("validates required account fields and domain suffix before creating a user", async () => {
@@ -79,7 +79,7 @@ describe("provider-neutral initial setup", () => {
     expect((await handleSetupComplete(jsonReq({
       username: "owner",
       password: "correct-horse",
-      default_domain_suffix: "not a domain",
+      base_domain: "not a domain",
     }))).status).toBe(400);
     expect(db.getUsers()).toHaveLength(0);
   });

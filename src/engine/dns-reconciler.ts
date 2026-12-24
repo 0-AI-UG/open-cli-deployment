@@ -1,5 +1,6 @@
 import { lookup, resolve4 } from "node:dns/promises";
 import * as db from "../shared/db.ts";
+import { splitDomain } from "../shared/base-domains.ts";
 import { getPanelIngressIpv4 } from "./scale/traefik-manager.ts";
 import { tryAcquire, release, NON_OP_HOLDER } from "./scheduler.ts";
 
@@ -84,6 +85,33 @@ async function observeARecord(domain: string, target: string): Promise<DnsReadin
   };
 }
 
+/** Whether a base domain's wildcard record points at the panel. A random name
+ *  is looked up, because a resolver may remember that a fixed one was missing. */
+export async function observeBaseDomain(base: string): Promise<DnsReadiness> {
+  const target = getPanelIngressIpv4() || "";
+  if (!target) return { ...notApplicable("Panel ingress IPv4 is unavailable", base), ready: false };
+  const wildcard = `*.${base}`;
+  const observed = await observeARecord(`ocd-${crypto.randomUUID().slice(0, 8)}.${base}`, target);
+  const message = observed.status === "correct"
+    ? `${wildcard} resolves to ${target}`
+    : observed.status === "pending"
+      ? "Create this wildcard record once; it covers every app under the base domain"
+      : `${wildcard} resolves to ${observed.resolved.join(", ")}; replace it with ${target}`;
+  return { ...observed, domain: wildcard, record: { type: "A", name: wildcard, value: target }, message };
+}
+
+/** An app without a DNS record needs its base domain's wildcard, unless that
+ *  exists already or the app uses the base domain itself. */
+async function observeAppRecord(domain: string, target: string): Promise<DnsReadiness> {
+  const observed = await observeARecord(domain, target);
+  if (observed.status !== "pending") return observed;
+  const split = splitDomain(domain, db.getBaseDomains());
+  if (!split?.subdomain) return observed;
+  const wildcard = await observeBaseDomain(split.base);
+  if (wildcard.status !== "pending") return observed;
+  return { ...observed, record: wildcard.record, message: wildcard.message };
+}
+
 /**
  * Return provider-neutral DNS guidance for a public HTTP app. This controller
  * only performs recursive A-record lookups; it has no provider dependency and
@@ -135,7 +163,7 @@ export async function reconcileAppDns(
       };
     }
 
-    const result = await observeARecord(app.domain, target);
+    const result = await observeAppRecord(app.domain, target);
     const error = result.ready ? "" : result.message;
     db.updateAppPublicEndpointStatus(app.id, result.ready ? "ready" : "degraded", error);
     return result;

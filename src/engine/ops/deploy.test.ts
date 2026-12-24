@@ -1,7 +1,7 @@
 import { useTempDataDir, makeFakeHetzner, randomSuffix } from "../../shared/test-helpers.ts";
 useTempDataDir();
 
-import { describe, test, expect, mock, beforeEach } from "bun:test";
+import { afterAll, describe, test, expect, mock, beforeEach } from "bun:test";
 
 const compute = makeFakeHetzner();
 mock.module("../hetzner/index.ts", () => ({ hetzner: compute }));
@@ -120,6 +120,8 @@ const baseReq = (name: string) => ({
 });
 
 describe("deploy step: resolve_placement", () => {
+  beforeEach(() => db.saveBaseDomains(["example.com"]));
+  afterAll(() => db.saveBaseDomains([]));
   const step = stepByName("resolve_placement");
   const server = (status = "ready", ipv4 = "9.9.9.9") => db.insertServer({
     name: `srv-${randomSuffix()}`,
@@ -471,42 +473,40 @@ describe("redeploy step: health_check", () => {
 
 describe("resolveAppDomain", () => {
   test("private apps get no domain regardless of settings", () => {
-    expect(resolveAppDomain({ app_name: "a", public: false }, { default_domain_suffix: "example.com" }, "1.2.3.4"))
+    expect(resolveAppDomain({ app_name: "a", public: false }, "example.com", "1.2.3.4"))
       .toEqual({ domain: "" });
     expect(resolveAppDomain(
       { app_name: "a", public: false },
-      {},
+      undefined,
       "1.2.3.4",
     )).toEqual({ domain: "" });
   });
 
   test("explicit domain is returned unchanged and remains operator-owned", () => {
-    expect(resolveAppDomain({ app_name: "a", domain: "a.example.com" }, { default_domain_suffix: "example.com" }, "1.2.3.4"))
+    expect(resolveAppDomain({ app_name: "a", domain: "a.example.com" }, "example.com", "1.2.3.4"))
       .toEqual({ domain: "a.example.com" });
-    expect(resolveAppDomain({ app_name: "a", domain: "a.example.com" }, {}, "1.2.3.4"))
+    expect(resolveAppDomain({ app_name: "a", domain: "a.example.com" }, undefined, "1.2.3.4"))
       .toEqual({ domain: "a.example.com" });
   });
 
   test("explicit domain beats the auto-domain", () => {
     expect(resolveAppDomain(
       { app_name: "a", domain: "custom.other.org" },
-      { default_domain_suffix: "example.com" },
+      "example.com",
       "1.2.3.4",
     )).toEqual({ domain: "custom.other.org" });
   });
 
-  test("auto-domain uses the provider-neutral default suffix", () => {
+  test("auto-domain uses the default base domain", () => {
     expect(resolveAppDomain(
       { app_name: "a" },
-      { default_domain_suffix: "example.com" },
+      "example.com",
       "1.2.3.4",
     )).toEqual({ domain: "a.example.com" });
   });
 
-  test("falls back to nip.io when no default suffix is configured", () => {
-    expect(resolveAppDomain({ app_name: "a" }, {}, "1.2.3.4"))
-      .toEqual({ domain: "a.1.2.3.4.nip.io" });
-    expect(resolveAppDomain({ app_name: "a" }, { default_domain_suffix: "" }, "1.2.3.4"))
+  test("falls back to nip.io when no base domain is configured", () => {
+    expect(resolveAppDomain({ app_name: "a" }, undefined, "1.2.3.4"))
       .toEqual({ domain: "a.1.2.3.4.nip.io" });
   });
 });
@@ -691,10 +691,10 @@ describe("deploy: auto-domains", () => {
     create_volume: null,
   });
 
-  test("insert_app_row stores <app>.<default suffix>", async () => {
+  test("insert_app_row stores <app>.<default base domain>", async () => {
     const server = makeReadyServer();
     const name = `auto-${randomSuffix()}`;
-    db.saveSetting("default_domain_suffix", "example.com");
+    db.saveBaseDomains(["example.com"]);
     try {
       const step = stepByName("insert_app_row");
       const { ctx } = makeCtx({ app_name: name, image_ref: "ghcr.io/ocd/test@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", container_port: 3000 });
@@ -705,14 +705,14 @@ describe("deploy: auto-domains", () => {
       expect(out.useInternalTls).toBe(false);
       expect(db.getApp(out.appId)!.domain).toBe(`${name}.example.com`);
     } finally {
-      db.saveSetting("default_domain_suffix", "");
+      db.saveBaseDomains([]);
     }
   });
 
-  test("insert_app_row keeps the nip.io fallback when the default suffix is unset", async () => {
+  test("insert_app_row keeps the nip.io fallback when there are no base domains", async () => {
     const server = makeReadyServer();
     const name = `auto-${randomSuffix()}`;
-    db.saveSetting("default_domain_suffix", "");
+    db.saveBaseDomains([]);
     try {
       const step = stepByName("insert_app_row");
       const { ctx } = makeCtx({ app_name: name, image_ref: "ghcr.io/ocd/test@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", container_port: 3000 });
@@ -720,7 +720,7 @@ describe("deploy: auto-domains", () => {
       expect(out.domain).toBe(`${name}.${server.ipv4}.nip.io`);
       expect(out.useInternalTls).toBe(true);
     } finally {
-      db.saveSetting("default_domain_suffix", "");
+      db.saveBaseDomains([]);
     }
   });
 });

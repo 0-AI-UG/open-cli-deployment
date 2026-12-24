@@ -21,7 +21,7 @@ export function DnsInstructionView({ value }: { value?: DnsInstruction | null })
         </span>
         <Badge tone={TONES[value.status]}>{label.charAt(0).toUpperCase() + label.slice(1)}</Badge>
       </div>
-      {value.record ? (
+      {value.record && value.status !== "correct" ? (
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md border bg-surface px-3 py-2">
           <span className="text-xs text-muted">Type</span>
           <code className="font-mono text-xs text-fg">{value.record.type}</code>
