@@ -67,22 +67,15 @@ With `public: true`, an app receives either:
 - `<app>.<default_domain_suffix>` when a suffix is configured;
 - a `<app>.<panel-ip>.nip.io` fallback when no suffix is configured.
 
-DNS is manual unless an administrator turns on automatic records in Settings →
-Infrastructure → App domain. That needs a default app domain whose DNS zone is
-in the connected Hetzner project. OCD then creates the `A` record of every
-public app under that domain before it requests the certificate, whether the
-hostname is generated or set in the manifest, and removes the record within
-minutes after no app uses it. Records OCD did not create are never replaced or
-deleted, and hostnames outside the default app domain stay manual.
-
-For every public HTTP hostname, the panel displays an `A` record
+OCD manages routing, but never creates, replaces, or deletes DNS records. For
+every public HTTP hostname, the panel displays an `A` record
 instruction with copyable type, name, and target plus its observed status:
 `pending`, `correct`, or `conflicting`. Private apps, raw-only endpoints, and
 `nip.io` fallbacks require no manual record. Public domains use Let's Encrypt
 HTTP-01 after the record resolves.
 
 Setting `public: false` removes public routing while retaining private access.
-OCD reports DNS as not applicable and leaves any record it did not create
+OCD reports DNS as not applicable and leaves any existing external record
 untouched.
 
 ## Internal protocol

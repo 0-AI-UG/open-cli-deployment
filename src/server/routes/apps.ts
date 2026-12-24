@@ -8,7 +8,6 @@ import type { AppRow } from "../../shared/db/apps.ts";
 import { getServersWithApps } from "../../engine/deploy/index.ts";
 import { getContainerLogs } from "../../shared/remote/index.ts";
 import { validateDeployRequest, validateBuildDeployRequest } from "../../shared/validate.ts";
-import { provideAppDns } from "../../engine/app-dns.ts";
 import { syncAppIngress } from "../../engine/scale/traefik-manager.ts";
 import { enqueue } from "../ipc/enqueue.ts";
 import { enqueueOp } from "./_ops.ts";
@@ -210,9 +209,6 @@ async function applyExistingAppConfig(
   // Preserve the established config-only API contract: desired state is
   // durably applied before the response. The child operation below performs
   // only the required runtime/volume reconciliation.
-  // Not waiting for publication: this request would time out.
-  await provideAppDns({ name: app.name, domain: spec.domain ?? "" },
-    (line) => db.appendDeployLog(app.id, `[dns] ${line}`), { wait: false });
   await applyAppConfig(app.id, spec, {
     userId,
     log: (line) => db.appendDeployLog(app.id, `[config] ${line}`),

@@ -10,7 +10,6 @@ import { pruneOldOperationLogs } from "../shared/db/operations.ts";
 import { checkReplicaHealth, HEALTH_EXEMPT_STATUSES } from "./health.ts";
 import { sweepStuckStates } from "./stuck-sweep.ts";
 import { sweepExpiredProvisionalVolumes } from "./provisional-volume-sweep.ts";
-import { reconcileManagedDns } from "./app-dns.ts";
 import { reconcileAllAppDns } from "./dns-reconciler.ts";
 import { reconcilePanelDns } from "./dns-reconciler.ts";
 import { startController, stopControllers } from "./controller-runtime.ts";
@@ -246,7 +245,6 @@ export function startReconciler(): void {
       if (failures.length > 0) throw new Error(`DNS branches failed: ${failures.map((result) => result.reason).join("; ")}`);
     },
   });
-  startController({ name: "managed-dns", intervalMs: 300_000, timeoutMs: 120_000, run: reconcileManagedDns });
   startController({ name: "proxy", intervalMs: 30_000, timeoutMs: 25_000, run: reconcileProxy });
   startController({ name: "servers", intervalMs: 30_000, timeoutMs: 25_000, run: reconcileServers });
   startController({ name: "network", intervalMs: 30_000, timeoutMs: 25_000, run: reconcileNetwork });

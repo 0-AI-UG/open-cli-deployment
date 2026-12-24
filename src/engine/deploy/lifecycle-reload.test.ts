@@ -18,7 +18,6 @@ mock.module("../../shared/remote/index.ts", () => ({
 mock.module("../scale/traefik-manager.ts", () => ({
   syncAppIngress: mock(async () => {}),
   syncAllTraefik: mock(async () => {}),
-  getPanelIngressIpv4: mock(() => null),
 }));
 
 const db = await import("../../shared/db.ts");

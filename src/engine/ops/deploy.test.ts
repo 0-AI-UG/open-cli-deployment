@@ -45,14 +45,8 @@ mock.module("../../shared/remote/index.ts", () => ({
   containerExists: containerExistsMock,
   getContainerLogs: getContainerLogsMock,
 }));
-/** The order in which DNS and ingress were set up. */
-let exposure: string[] = [];
-mock.module("../app-dns.ts", () => ({
-  provideAppDns: mock(async ({ domain }: { domain: string }) => { exposure.push(`dns ${domain}`); }),
-  isManagedDomain: () => false,
-}));
 mock.module("../scale/traefik-manager.ts", () => ({
-  syncAppIngress: mock(async () => { exposure.push("ingress"); }),
+  syncAppIngress: mock(async () => {}),
   getPanelIngressIpv4: mock(() => null),
   syncAllTraefik: mock(async () => {}),
   reconcileTraefik: mock(async () => {}),
@@ -123,14 +117,6 @@ const baseReq = (name: string) => ({
   image_ref: "ghcr.io/ocd/test@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   container_port: 3000,
   domain: "example.com",
-});
-
-test("the DNS record is provided before the route that requests its certificate", async () => {
-  exposure = [];
-  const app = db.insertApp({ ...baseReq(`dns-${randomSuffix()}`), name: `dns-${randomSuffix()}`, env_vars: "{}", public: true });
-  const { ctx } = makeCtx(baseReq(app.name));
-  await stepByName("sync_ingress").run(ctx, { insert_app_row: { appId: app.id, domain: "xyz.example.com" } });
-  expect(exposure).toEqual(["dns xyz.example.com", "ingress"]);
 });
 
 describe("deploy step: resolve_placement", () => {

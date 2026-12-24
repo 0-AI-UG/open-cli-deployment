@@ -69,7 +69,7 @@ volume ID before the server marks the confirmation approved.
 
 | Action | Confirmation | Environment | Managed volume | Other effects |
 |---|---|---|---|---|
-| Delete app | Web UI always | retained | detached/retained | containers and ingress removed; the DNS record is removed only if OCD created it |
+| Delete app | Web UI always | retained | detached/retained | containers and ingress removed; DNS cleanup shown as manual |
 | Delete server | Web UI always | retained | workload volumes retained | cascades through assigned workloads, then deletes a rented machine or releases your own |
 | Delete stack | Web UI always | retained | member volumes detached/retained | all recorded apps destroyed |
 | Delete environment | Web UI always | explicitly deleted only if unused | n/a | fails while apps link it |
@@ -83,7 +83,7 @@ volume ID before the server marks the confirmation approved.
 App deletion:
 
 1. stops/removes containers and app directories;
-2. logs the DNS record the operator may remove, or removes it if OCD created it;
+2. logs the DNS record the operator may remove; it never changes DNS;
 3. detaches and retains volumes;
 4. deletes app/replica rows only if cleanup gates succeed;
 5. rerenders ingress;

@@ -1,7 +1,6 @@
 // Hetzner Cloud, the one provider OCD can rent servers and volumes from. Only
-// server creation and deletion, the Hetzner volume driver, pricing, automatic
-// DNS records and the API-token setting may use this module; see
-// src/engine/host-seam.test.ts.
+// server creation and deletion, the Hetzner volume driver, pricing and the
+// API-token setting may use this module; see src/engine/host-seam.test.ts.
 import { hetznerApi } from "./api.ts";
 import {
   createServer,

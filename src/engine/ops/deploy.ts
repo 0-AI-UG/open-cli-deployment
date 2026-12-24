@@ -22,7 +22,6 @@ import {
   probeAppHealth,
   getContainerLogs,
 } from "../../shared/remote/index.ts";
-import { provideAppDns } from "../app-dns.ts";
 import { syncAppIngress, syncAllTraefik } from "../scale/traefik-manager.ts";
 import { replicaBindHost } from "../scale/types.ts";
 import { validateDeployRequest } from "../../shared/validate.ts";
@@ -117,7 +116,8 @@ async function deploymentMasker(input: DeployInput, userId: string, additionalSe
 /** Resolve where the app is reachable from outside. Private apps get no
  *  domain at all — no DNS record, no public route, internal ingress only.
  *  Public apps without an explicit domain get `<app>.<default suffix>` when
- *  configured; otherwise nip.io remains the zero-configuration fallback. */
+ *  configured; otherwise nip.io remains the zero-configuration fallback.
+ *  In either case OCD only reports DNS instructions and never changes DNS. */
 export function resolveAppDomain(
   req: { app_name: string; domain?: string; public?: boolean },
   settings: { default_domain_suffix?: string },
@@ -686,10 +686,6 @@ const syncIngressStep: Step<DeployInput, { domain: string }> = {
   label: "Configure ingress",
   async run(ctx, prior) {
     const appOut = prior["insert_app_row"] as InsertAppOut;
-    await provideAppDns({ name: ctx.input.app_name, domain: appOut.domain }, (line) => {
-      ctx.log(`[dns] ${line}`);
-      db.appendDeployLog(appOut.appId, `[dns] ${line}`);
-    });
     await syncAppIngress(appOut.appId);
     db.appendDeployLog(
       appOut.appId,

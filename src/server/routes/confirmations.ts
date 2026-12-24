@@ -3,7 +3,6 @@ import { requireAuthenticated } from "../lib/permissions.ts";
 import { handleError } from "../lib/utils.ts";
 import * as db from "../../shared/db.ts";
 import { getOperation } from "../../shared/db/operations.ts";
-import { isManagedDomain } from "../../engine/app-dns.ts";
 import { requireStorageDriver } from "../../engine/storage/index.ts";
 import { parseServerAddResourceId, parseServerProvisioningResourceId } from "../../shared/server-provisioning.ts";
 import { getS3Credentials } from "../../engine/object-storage/s3.ts";
@@ -66,9 +65,7 @@ export async function handleCreateConfirmation(request: Request): Promise<Respon
     if (action === "delete_app") {
       const app = db.getApp(Number(resourceId));
       if (!app) return Response.json({ error: "App not found" }, { status: 404, headers: corsHeaders });
-      summary = `Destroy app "${app.name}" (id ${app.id}) — removes its container(s); managed volumes are detached and retained for recovery. ${isManagedDomain(app.domain)
-        ? `The DNS record for ${app.domain} is removed too if OCD created it.`
-        : `DNS is not changed, so remove ${app.domain || "its record"} manually if needed.`}`;
+      summary = `Destroy app "${app.name}" (id ${app.id}) — removes its container(s); managed volumes are detached and retained for recovery. DNS is never changed, so remove ${app.domain || "its record"} manually if needed.`;
     } else if (action === "delete_server") {
       const server = db.getServers().find((row) => String(row.id) === resourceId);
       if (!server) return Response.json({ error: "Server not found" }, { status: 404, headers: corsHeaders });

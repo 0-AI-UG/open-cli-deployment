@@ -1,6 +1,5 @@
 import { lookup, resolve4 } from "node:dns/promises";
 import * as db from "../shared/db.ts";
-import { isManagedDomain, publishedRecords } from "./app-dns.ts";
 import { getPanelIngressIpv4 } from "./scale/traefik-manager.ts";
 import { tryAcquire, release, NON_OP_HOLDER } from "./scheduler.ts";
 
@@ -41,17 +40,14 @@ async function observeARecord(domain: string, target: string): Promise<DnsReadin
     return notApplicable("nip.io resolves automatically; no DNS record needs to be created", domain);
   }
 
-  const published = await publishedRecords(domain);
-  let resolved: string[] = Array.from(new Set(published?.flat())).sort();
+  let resolved: string[] = [];
   let lookupError: unknown;
-  if (!published) {
-    try {
-      resolved = Array.from(new Set(await resolve4(domain))).sort();
-    } catch (error) {
-      lookupError = error;
-    }
+  try {
+    resolved = Array.from(new Set(await resolve4(domain))).sort();
+  } catch (error) {
+    lookupError = error;
   }
-  if (!published && resolved.length === 0) {
+  if (resolved.length === 0) {
     // Bun's DNS query resolver and the OS resolver use different paths. A
     // failed or stale query must not hide a record the panel can actually use.
     try {
@@ -73,9 +69,7 @@ async function observeARecord(domain: string, target: string): Promise<DnsReadin
     : status === "pending"
       ? lookupError && !["ENOTFOUND", "ENODATA"].includes((lookupError as NodeJS.ErrnoException).code ?? "")
         ? `DNS lookup failed (${(lookupError as NodeJS.ErrnoException).code ?? "unknown error"}); retrying automatically`
-        : isManagedDomain(domain)
-          ? "OCD creates this record automatically; no A record is currently observed"
-          : "Create this record with your DNS provider; no A record is currently observed"
+        : `Create this record with your DNS provider; no A record is currently observed`
       : `${domain} resolves to ${resolved.join(", ")}; replace it with ${target}`;
 
   return {
@@ -91,8 +85,9 @@ async function observeARecord(domain: string, target: string): Promise<DnsReadin
 }
 
 /**
- * Return DNS guidance for a public HTTP app. This controller only looks records
- * up; app-dns.ts is the one place that may create or delete them.
+ * Return provider-neutral DNS guidance for a public HTTP app. This controller
+ * only performs recursive A-record lookups; it has no provider dependency and
+ * cannot create, replace, or delete DNS records.
  */
 export async function reconcileAppDns(
   appId: number,
@@ -122,9 +117,7 @@ export async function reconcileAppDns(
     if (app.deletion_requested_at || !app.public || !app.domain) {
       const result = notApplicable(
         app.deletion_requested_at
-          ? isManagedDomain(app.domain)
-            ? "The app is being removed; its DNS record is removed automatically if OCD created it"
-            : "The app is being removed; delete its DNS record manually if it is no longer needed"
+          ? "The app is being removed; delete its DNS record manually if it is no longer needed"
           : "Private and raw-only apps do not require a DNS instruction",
         app.domain || "",
       );

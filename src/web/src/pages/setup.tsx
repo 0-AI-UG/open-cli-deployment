@@ -65,7 +65,7 @@ export function SetupPage() {
               <input type="text" value={form.default_domain_suffix} onChange={set("default_domain_suffix")} placeholder="apps.example.com" className="font-mono" />
             </label>
             <p className="mt-1.5 text-xs text-muted">
-              OCD shows the DNS records to create. If the domain's DNS is at Hetzner, Settings can create them automatically.
+              OCD only shows the DNS records you should create; it never changes DNS.
             </p>
           </div>
           <Btn onClick={handleSubmit} variant="primary" size="md" loading={loading} className="w-full">
